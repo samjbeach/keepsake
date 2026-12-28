@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+# Personal wishlist backups never belong in a public repo
+keepsake-*.json
+.env
+.env.*
