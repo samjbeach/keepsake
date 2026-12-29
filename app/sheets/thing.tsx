@@ -7,22 +7,11 @@ import { ago, count, day, findLink, month } from '@/lib/format';
 import { latest, newItem, parseTags, webUrl } from '@/lib/model';
 import { matchPicture } from '@/lib/pictures';
 import { aud, money, pointAud } from '@/lib/pricing';
-import { allTags, type Step, type Thing } from '@/lib/things';
+import { allTags, type Thing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
+import { Graph } from './graph';
 import { KitChips, useDraft } from './parts';
-
-function Chart({ steps }: { steps: Step[] }) {
-  const totals = steps.map(s => s.total), hi = Math.max(...totals), lo = Math.min(...totals);
-  if (steps.length < 2 || hi - lo < .01) return null;
-  const W = 340, H = 74, first = Date.parse(steps[0].at), now = Math.max(Date.now(), first + 1), last = steps.at(-1)!;
-  const x = (at: string) => Math.round((Date.parse(at) - first) / (now - first) * (W - 8)), y = (v: number) => Math.round(12 + (hi - v) / (hi - lo) * (H - 24));
-  const line = `M0 ${y(steps[0].total)}${steps.slice(1).map(s => `H${x(s.at)}V${y(s.total)}`).join('')}H${W - 8}`;
-  return <div className="hist"><svg viewBox={`0 0 ${W} ${H + 20}`} role="img" aria-label={`The lowest price went from ${aud(steps[0].total)} in ${month(steps[0].at)} to ${aud(last.total)} now`}>
-    <path d={`${line}V${H}H0z`} fill="var(--sf2)"/><path d={line} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round"/><circle cx={W - 8} cy={y(last.total)} r="6" fill="var(--lime)" stroke="var(--ink)" strokeWidth="2.5"/>
-    <text x="0" y={H + 17}>{aud(steps[0].total)} {ago(steps[0].at)}</text><text x={W} y={H + 17} textAnchor="end">Now</text>
-  </svg></div>;
-}
 
 function Hero({ thing }: { thing: Thing }) {
   const { push } = useApp(), look = useLook(thing, thing.item ? 'photo' : 'drawing');
@@ -57,7 +46,7 @@ function Product({ thing: t }: { thing: Thing }) {
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
     {project && <button className="tb" onClick={() => push({ k: 'thing', id: project.id })}>{project.chosen?.id === t.id ? `Chosen from ${count(project.options.length, 'option')} for ${project.name}` : settled ? `Not chosen for ${project.name}` : `An option for ${project.name}`}</button>}
-    {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Chart steps={t.steps}/></>}
+    {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
     <Shops thing={t}/>
     {(!project || project.chosen?.id === t.id) && <KitChips thing={t}/>}
     <Notes thing={t}/>

@@ -198,6 +198,10 @@ button.pic { position: relative; }
 .cost b { font-size: 36px; letter-spacing: -.03em; line-height: 1.1; }
 .cost span { color: var(--moss); font-weight: 600; }
 .hist { padding-top: 14px; }
+.hist p { font-size: 15.5px; margin-bottom: 6px; }
+.hist p span { color: var(--mut); margin-left: 8px; }
+.hist > div { touch-action: pan-y; border-radius: 10px; cursor: default; user-select: none; -webkit-user-select: none; }
+.hist .on { fill: var(--ink); font-weight: 700; }
 .hist svg { width: 100%; height: auto; overflow: visible; }
 .hist text { font: 500 13px 'Hanken Grotesk', sans-serif; fill: var(--mut); }
 .shop { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 8px 0; border-bottom: 1px solid var(--line); }

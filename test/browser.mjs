@@ -246,6 +246,15 @@ const checks = {
     await settle(page); await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('Gadget'); await button(sheet(page), 'Picture').click(); await sheet(page).getByLabel('Find a drawing').fill('drill'); await button(sheet(page), 'drill').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Gadget saved'); assert.equal((await read(page)).projects.find(p => p.name === 'Gadget').art, 'drill');
   },
 
+  async 'a missed sale stays readable on the graph'({ page, start }) {
+    await start({ projects: [], items: [item('Stove', { offers: [shop('One', 'https://one.com.au/a', [249, 90], [179, 40], [229, 37], [239, 10])] })] });
+    await row(page, 'Stove').locator('.op').click(); await settle(page);
+    const graph = page.getByRole('slider', { name: 'Price history' }), says = () => page.locator('.hist p').innerText();
+    assert.match(await says(), /Lowest \$179/); for (const t of ['$179', '$249']) assert.ok((await graph.locator('text').allTextContents()).includes(t), `${t} is written up the side`);
+    const box = await graph.boundingBox(); await graph.click({ position: { x: box.width * .4, y: 50 } }); assert.match(await says(), /^\$249/);
+    await graph.press('ArrowRight'); assert.match(await says(), /Lowest \$179/); await graph.press('End'); assert.match(await says(), /\$239\s*since/);
+  },
+
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
     state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);

@@ -4,6 +4,8 @@ import type { Rates } from './pricing.ts';
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const month = (at: string) => new Date(at).toLocaleString('en-AU', { month: 'long' });
 export const day = (at: string) => new Date(at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+/** "3 Nov", with the year only when it isn't this one. */
+export const shortDay = (at: string, now = new Date()) => { const d = new Date(at); return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
 export function ago(at: string, now = new Date()) {
   const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), days = Math.round((start(now) - start(new Date(at))) / 864e5);
   return days < 1 ? 'today' : days === 1 ? 'yesterday' : days < 32 ? `${days} days ago` : `in ${month(at)}${days > 300 ? ' ' + new Date(at).getFullYear() : ''}`;

@@ -7,7 +7,7 @@ import { pointAud, type Rates } from './pricing.ts';
 
 /** have: yours. want: a product to buy. deciding: a project with options. gap: a placeholder. */
 export type State = 'have' | 'want' | 'deciding' | 'gap';
-export type Step = { at: string; total: number };
+export type Step = { at: string; total: number; shop: string };
 export type Best = { offer: Offer; total: number; estimated: boolean };
 export type Thing = {
   id: string; name: string; state: State; tags: string[]; notes: string; pinned: boolean; createdAt: string;
@@ -47,8 +47,8 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     const priced = item.offers.flatMap(offer => { const t = total(offer, rates); return t ? [{ offer, total: t.total, estimated: t.estimated }] : []; }).sort((a, b) => a.total - b.total);
     const best = priced[0], steps: Step[] = [];
     for (const at of [...new Set(item.offers.flatMap(o => o.history.map(p => p.at)))].sort()) {
-      const totals = item.offers.flatMap(o => { const t = total(o, rates, at); return t ? [t.total] : []; });
-      if (totals.length) steps.push({ at, total: Math.min(...totals) });
+      const totals = item.offers.flatMap(o => { const t = total(o, rates, at); return t ? [{ at, total: t.total, shop: o.shop }] : []; });
+      if (totals.length) steps.push(totals.reduce((a, b) => b.total < a.total ? b : a));
     }
     // Measured within one shop, so finding a cheaper shop isn't reported as a price drop.
     let drop = 0, since = '';

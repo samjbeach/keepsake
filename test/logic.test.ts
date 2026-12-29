@@ -1,6 +1,7 @@
 // Everything that can be checked without a browser: node --test test/logic.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { lowest, spanAt, spans, ticks } from '../lib/graph.ts';
 import { convert, discard, have, intoProject, record, setInKit, unhave } from '../lib/actions.ts';
 import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
 import { ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
@@ -97,6 +98,18 @@ test('backups from the first version still restore', () => {
   assert.throws(() => readBackup('{}'), /not a Keepsake backup/); assert.throws(() => readBackup(JSON.stringify({ ...v1, version: 3 })), /newer/);
   const kit = newKit({ name: 'K', lines: [id, crypto.randomUUID()] });
   assert.deepEqual(readBackup(JSON.stringify({ ...v1, version: 2, kits: [kit] })).kits[0].lines, [id], 'a missing thing is dropped from its kit');
+});
+
+test('the price graph names the sale, however short', () => {
+  const step = (days: number, total: number, shop = 'One') => ({ at: new Date(Date.UTC(2026, 0, days)).toISOString(), total, shop });
+  const all = spans([step(1, 300), step(5, 300), step(20, 199), step(22, 289), step(40, 199, 'Two'), step(41, 300)]);
+  assert.deepEqual(all.map(s => s.total), [300, 199, 289, 199, 300], 'no stretch for an unchanged price');
+  assert.equal(all[0].until, all[1].at); assert.equal(all.at(-1)!.until, null);
+  assert.equal(lowest(all), 3, 'the latest of two equal lows');
+  assert.deepEqual(ticks(all, v => 300 - v, 16), [199, 300], '289 would overlap 300');
+  assert.deepEqual(ticks(all, v => (300 - v) * 2, 16), [199, 300, 289]);
+  const edges: [number, number][] = [[0, 100], [100, 103], [103, 200]];
+  assert.deepEqual([50, 95, 110, 130, 500].map(x => spanAt(x, edges)), [0, 1, 1, 2, 2]);
 });
 
 test('price checks record real moves and leave odd readings alone', async () => {
