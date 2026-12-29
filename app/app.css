@@ -50,7 +50,7 @@ svg { display: block; }
 #bar .ic { box-sizing: content-box; padding: 3px 17px; border-radius: 16px; transition: background .25s; }
 #bar [aria-current=page] { color: var(--ink); }
 #bar [aria-current=page] .ic { background: var(--sf2); }
-#bar .plus { width: 56px; height: 56px; border-radius: 19px; background: var(--go); color: var(--ongo); place-content: center; justify-self: end; }
+#bar:not(.sel) > .plus { width: 56px; height: 56px; border-radius: 19px; background: var(--go); color: var(--ongo); place-content: center; justify-self: end; }
 #bar .plus .ic { padding: 0; width: 27px; height: 27px; stroke-width: 2.2; }
 #bar.sel { grid-template-columns: auto 1fr auto; gap: 14px; }
 #bar.sel b { font-weight: 600; }
@@ -111,7 +111,7 @@ svg { display: block; }
 .drop { flex: 0 0 min(308px,84%); scroll-snap-align: start; border-radius: 28px; background: var(--lime); color: var(--onl); padding: 18px 20px; display: grid; height: min(330px,42cqh); min-height: 262px; grid-template-rows: minmax(0,1fr) auto auto auto; }
 .drop:only-child { flex-basis: 100%; }
 .drop:nth-child(2n) { background: light-dark(#203b32, #25463b); color: #fff; }
-.drop .art { display: grid; place-items: center; }
+.drop .art { min-height: 0; grid-template-rows: minmax(0,1fr); display: grid; place-items: center; }
 .drop .dr { width: 100%; height: 100%; filter: drop-shadow(0 7px 7px #16281f33); }
 .drop img { height: 100%; max-width: 100%; object-fit: contain; background: #fff; border-radius: 18px; padding: 10px; }
 .drop h2 { padding-top: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -145,6 +145,7 @@ svg { display: block; }
 .hero h1 { font-size: 37px; overflow-wrap: anywhere; }
 .hero p { opacity: .88; padding-top: 4px; }
 .hero .g { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; padding-top: 18px; }
+.hero .g button { border-radius: 22%; }
 .hero .g:empty { display: none; }
 .new { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 62px; border-radius: 22px; border: 1.5px dashed color-mix(in oklab, var(--mut) 55%, transparent); font-weight: 600; }
 
@@ -181,8 +182,10 @@ dialog[open]::backdrop { opacity: .5; }
 .sb .sec { padding: 20px 0 2px; }
 .sb .sec h3 { font-size: 17px; }
 .sb > h2:first-child { padding: 4px 0 14px; }
-.pic { width: 100%; height: min(210px,26dvh); border-radius: 26px; background: var(--pic); display: grid; place-items: center; margin-bottom: 16px; overflow: hidden; }
+.pic { grid-template-rows: minmax(0,1fr); width: 100%; height: min(210px,26dvh); border-radius: 26px; background: var(--pic); display: grid; place-items: center; margin-bottom: 16px; overflow: hidden; }
 .pic.photo { background: #fff; }
+button.pic { position: relative; }
+.pic > .ch { position: absolute; right: 10px; bottom: 10px; height: 34px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
 .pic .dr { width: 172px; height: min(172px,21dvh); }
 .pic img { width: 100%; height: 100%; object-fit: contain; padding: 14px; }
 .pic em { font: 400 28px/1.1 Gelasio, serif; color: #5c6b61; padding: 0 30px; text-align: center; }

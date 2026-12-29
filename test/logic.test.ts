@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { convert, discard, have, intoProject, record, setInKit, unhave } from '../lib/actions.ts';
 import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
-import { ago, blankPrice, cleanTitle, findLink, toPoint } from '../lib/format.ts';
+import { ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
 import { newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
@@ -136,7 +136,21 @@ test('what was typed, pasted or shared', () => {
   assert.equal(ago(new Date().toISOString()), 'today'); assert.equal(ago(daysAgo(1)), 'yesterday');
 });
 
+test('names and photos as shops send them', () => {
+  assert.equal(showName('Rug Red &amp; Blue | Acme', ['acmestores.com']), 'Rug Red & Blue'); assert.equal(showName('Rug : | Acme', ['acme.com.au']), 'Rug');
+  assert.equal(showName('Shelf | Oak', ['ikea.com']), 'Shelf | Oak', 'only a shop it is saved from'); assert.equal(showName('Acme', ['acmestores.com']), 'Acme');
+  assert.equal(extractProduct([{ '@type': 'Product', name: 'Red &amp; Blue &#39;L&#39;', image: '/images/default-image.png' }], {}, '', 'https://a.com.au/x').name, "Red & Blue 'L'");
+  assert.equal(extractProduct([{ '@type': 'Product', name: 'A', image: '/images/default-image.png' }], {}, '', 'https://a.com.au/x').image, '');
+  assert.ok(isBlankPhoto('https://a.com/no-image.png')); assert.ok(!isBlankPhoto('https://a.com/casino-image.png'));
+});
+
+test('a pinned option leads its project without changing the price range', () => {
+  const p = newProject({ name: 'Mats' }), of = (name: string, price: number, pinned = false) => newItem({ name, projectId: p.id, pinned, offers: [shop(name, pt(price))] });
+  const t = buildWorld(data({ projects: [p], items: [of('Dear', 90), of('Liked', 70, true), of('Cheap', 40)] })).things.get(p.id)!;
+  assert.deepEqual(t.options.map(o => o.name), ['Liked', 'Cheap', 'Dear']); assert.equal(t.price, 40); assert.deepEqual(t.prices, [40, 70, 90]);
+});
+
 test('drawings', () => {
-  for (const [name, id] of Object.entries({ 'Water filter': 'filter', 'Jetboil MiniMo': 'stove', 'Tent pegs': 'pegs', 'Tent for the car': 'bigtent', 'Something odd': '' })) assert.equal(matchPicture(name), id, name);
+  for (const [name, id] of Object.entries({ 'Water filter': 'filter', 'Jetboil MiniMo': 'stove', 'Tent pegs': 'pegs', 'Tent for the car': 'bigtent', 'Something odd': '', 'Portable fridge/freezer 20L': 'fridge', 'Roof racks': 'roofrack', '10 person tent': 'bigtent', 'Queen self inflating mat': 'campmat', 'Memory foam mattress': 'bed', '2 burner stove': 'burner' })) assert.equal(matchPicture(name), id, name);
   for (const p of PICTURES) { assert.ok(p.svg.length > 40, p.id); assert.doesNotMatch(p.svg, /@[cd]|<script|on\w+=/, p.id); }
 });

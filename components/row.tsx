@@ -51,7 +51,7 @@ function about(t: Thing, inKit: boolean) {
   const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
   const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? '' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
   const text = [what, where].filter(Boolean).join(', ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return /^[\w-]+\./.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; inKit?: boolean; plain?: boolean }) {

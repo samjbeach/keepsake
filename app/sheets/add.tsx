@@ -8,6 +8,7 @@ import { newItem, newProject, webUrl } from '@/lib/model';
 import type { Batch } from '@/lib/store';
 import { buildWorld } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
+import { ArtPicker } from './art';
 import { PriceFields } from './parts';
 import { alike } from './thing';
 
@@ -16,7 +17,7 @@ type Props = { text?: string; name?: string; project?: string; kit?: string; hin
 /** One field. A link saves that product; a name on its own saves a placeholder. */
 export function AddSheet({ text: first = '', name: givenName = '', project: forProject = '', kit: forKit = '', hint = '' }: Props) {
   const { world, data, act, close, push, go, view, canRead, getRates } = useApp();
-  const [text, setText] = useState(first), [typed, setTyped] = useState<string | null>(givenName || null), [image, setImage] = useState(''), [shop, setShop] = useState(''), [price, setPrice] = useState(blankPrice);
+  const [text, setText] = useState(first), [typed, setTyped] = useState<string | null>(givenName || null), [image, setImage] = useState(''), [art, setArt] = useState({ art: '', tint: '' }), [picking, setPicking] = useState(false), [shop, setShop] = useState(''), [price, setPrice] = useState(blankPrice);
   const [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject);
   const [reading, setReading] = useState(false), [note, setNote] = useState(hint), [error, setError] = useState(''), [saving, setSaving] = useState(false);
 
@@ -57,10 +58,10 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       if (product) {
         const point = toPoint(price, price.currency !== 'AUD' && !price.rate ? await getRates() : {});
         if (point && !shop.trim()) throw new Error('Which shop is that price from?');
-        const item = newItem({ name: name.slice(0, 200), image, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [{ id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] }] : [] });
+        const item = newItem({ name: name.slice(0, 200), image, ...art, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [{ id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] }] : [] });
         id = have || !project ? item.id : project; make = () => ({ items: [item] });
       } else {
-        const gap = newProject({ name: name.slice(0, 80), haveAt: at });
+        const gap = newProject({ name: name.slice(0, 80), haveAt: at, ...art });
         id = gap.id; make = () => ({ projects: [gap] });
       }
       const chooses = product && have && project;
@@ -78,8 +79,8 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   }
 
-  // Shows the drawing a name would get before it's saved.
-  const preview = !product && name ? buildWorld({ items: [], projects: [newProject({ name, haveAt: have ? new Date().toISOString() : null })], kits: [] }) : null;
+  // Shows the picture it would get before it's saved.
+  const at = have ? new Date().toISOString() : null, preview = name ? [...buildWorld(product ? { items: [newItem({ name, image, archivedAt: at, ...art })], projects: [], kits: [] } : { items: [], projects: [newProject({ name, haveAt: at, ...art })], kits: [] }).things.values()][0] : null;
   const button = !name ? 'Save' : have ? 'Add to Owned' : target ? 'Add option' : product ? 'Save find' : 'Save placeholder';
   return <form className="pane" onSubmit={save}><div className="sb">
     <h2>{forProject && target ? `An option for ${target.name}` : 'Save something'}</h2>
@@ -91,7 +92,8 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       {reading && <p className="hint" role="status"><Icon name="turn" className="spin"/>Reading the page</p>}
       {!reading && note && <p className="hint" role="status">{note}</p>}
       {url && <><label className="lb" htmlFor="name">Name</label><input className="fd" id="name" autoComplete="off" maxLength={200} value={typed ?? name} onChange={e => { touched.current.name = true; setTyped(e.target.value); }}/></>}
-      {preview && <div className="pv"><Tile thing={[...preview.things.values()][0]}/><p><b>{name}</b>{have ? 'Something you own' : 'Placeholder. Pick a product whenever you like.'}</p></div>}
+      {preview && <div className="pv"><Tile thing={preview}/><p>{!url && <b>{name}</b>}{have ? 'Something you own' : !product ? 'Placeholder. Pick a product whenever you like.' : image ? 'With the shop’s photo' : 'A drawing, unless you add a photo later'}</p><button type="button" className="sm" aria-expanded={picking} onClick={() => setPicking(p => !p)}>{picking ? 'Done' : 'Picture'}</button></div>}
+      {preview && picking && <ArtPicker {...art} name={name} image={preview.image} set={change => setArt(a => ({ ...a, ...change }))}/>}
       {!url && !forProject && <button type="button" className="tb" onClick={() => setExact(x => !x)}>{exact ? 'It’s just a placeholder' : 'I know the exact product'}</button>}
       {!forProject && same.map(t => <Row key={t.id} thing={t} plain/>)}
       {!url && exact && <><label className="lb" htmlFor="at">Shop <small>optional</small></label><input className="fd" id="at" autoComplete="off" maxLength={120} value={shop} onChange={e => setShop(e.target.value)}/></>}

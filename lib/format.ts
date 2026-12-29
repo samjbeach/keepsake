@@ -34,5 +34,18 @@ export function findLink(text: string): { url: string; rest: string } | null {
   const url = full ?? (bare && `https://${bare}`);
   return url ? { url, rest: text.replace(full ?? bare!, '').trim() } : null;
 }
+const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+/** Shops leave codes like "&amp;" in the names on their pages. */
+export const plain = (text: string) => text.replace(/&(?:#(\d{1,6})|#x([\da-f]{1,5})|(amp|quot|apos|lt|gt|nbsp));/gi, (all, dec, hex, word) => { try { return word ? ENTITIES[word.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16)); } catch { return all; } });
+const letters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** "Camp Rug | Acme" → "Camp Rug", when Acme is a shop it's saved from. Only for show; the saved name is left alone. */
+export function showName(name: string, shops: string[]) {
+  const parts = plain(name).split(' | '), last = letters(parts.at(-1)!);
+  const shorter = parts.length > 1 && last.length > 2 && shops.some(s => letters(s).startsWith(last)) ? parts.slice(0, -1).join(' | ') : parts.join(' | ');
+  return shorter.replace(/[\s:|–-]+$/, '') || name;
+}
+/** Some shops send a "no image" picture instead of none. */
+export const isBlankPhoto = (url: string) => /(?<![a-z])(?:default|placeholder|missing|no)[-_]?image|image[-_]?(?:not[-_]?available|coming)/i.test(url);
+
 /** "Jetboil MiniMo | Snowys Outdoors" → "Jetboil MiniMo" */
 export const cleanTitle = (title: string) => { const first = title.split(/\s[|–—]\s/)[0].trim(); return (first.length > 3 ? first : title.trim()).slice(0, 200); };

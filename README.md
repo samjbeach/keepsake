@@ -56,7 +56,7 @@ The key stays on your phone and in the Worker, never in this repository. Some sh
 
 ## Drawings
 
-Anything without a photo gets a drawing picked from its name: "Jetboil" gets a stove, "Dry bag, 20 L" a dry bag. Change the picture or its colour from **⋯ → Picture**. They're all in [`lib/pictures.ts`](lib/pictures.ts), one line each: a colour, the words it answers to, and a 64 × 64 SVG where `@c` is the colour and `@d` a darker shade of it. Add a line and it's in the app.
+Everything gets a drawing picked from its name: "Jetboil" gets a stove, "Dry bag, 20 L" a dry bag. Unless you choose otherwise, lists show the shop's photo when there is one and kits show the drawing. Tap the picture on anything to use the photo or a drawing everywhere, or change the colour; **Select** does it for several at once, and **Picture** does it while you're saving something. The drawings are all in [`lib/pictures.ts`](lib/pictures.ts), one line each: a colour, the words it answers to, and a 64 × 64 SVG where `@c` is the colour and `@d` a darker shade of it. Add a line and it's in the app.
 
 ## Develop
 

@@ -212,6 +212,18 @@ const checks = {
     await page.touchscreen.tap(...kits); await page.waitForTimeout(90); await page.touchscreen.tap(...owned); await until(async () => /things you own/.test(await h1(page)), 'the second tab opens');
   },
 
+  async 'photo or drawing, chosen while saving, later, or for several'({ page, start }) {
+    const d = withKits(), jet = d.items.find(i => i.name.startsWith('Jetboil')), garmin = d.items.find(i => i.name.startsWith('Garmin')); jet.image = garmin.image = 'https://cdn.shop.com/p.svg';
+    await page.route('https://cdn.shop.com/**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#fff"/><circle cx="40" cy="30" r="22" fill="#a33"/></svg>' })); await start(d);
+    const tray = page.getByRole('button', { name: 'Jetboil MiniMo, still to get' }); assert.equal(await row(page, 'Jetboil').locator('.tl img').count(), 1);
+    await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Drive' }).click(); await settle(page); assert.equal(await tray.locator('.dr').count(), 1, 'kits lead with drawings');
+    await tray.click(); await settle(page); const inside = await page.locator('.pic').evaluate(e => { const a = e.getBoundingClientRect(), b = e.querySelector('img').getBoundingClientRect(); return b.bottom <= a.bottom + 1 && b.right <= a.right + 1; }); assert.ok(inside, 'the whole photo shows'); await button(page, 'Change the picture').click(); await settle(page); await button(sheet(page), 'Photo').click(); await until(async () => await tray.locator('img').count() === 1, 'the photo is in the kit');
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page); await page.goBack(); await settle(page); await button(page, 'Finds').click(); await settle(page);
+    await button(page, 'Select').click(); for (const n of ['Jetboil', 'Garmin']) await row(page, n).locator('.op').click(); await button(page, 'Next').click(); await settle(page); await button(sheet(page), 'Drawing everywhere').click(); await toast(page, 'Pictures changed');
+    assert.deepEqual((await read(page)).items.filter(i => i.image).map(i => i.art).sort(), ['sat', 'stove']); assert.equal(await row(page, 'Garmin').locator('.tl .dr').count(), 1);
+    await settle(page); await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('Gadget'); await button(sheet(page), 'Picture').click(); await sheet(page).getByLabel('Find a drawing').fill('drill'); await button(sheet(page), 'drill').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Gadget saved'); assert.equal((await read(page)).projects.find(p => p.name === 'Gadget').art, 'drill');
+  },
+
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
     state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);

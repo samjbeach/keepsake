@@ -1,5 +1,6 @@
 // Everything the screens show is worked out here from what is saved: what you have,
 // what you're deciding, what has dropped in price, and how close each kit is.
+import { isBlankPhoto, showName } from './format.ts';
 import { latest, type Data, type Item, type Kit, type Offer, type Project } from './model.ts';
 import { TINTS, matchPicture, picture } from './pictures.ts';
 import { pointAud, type Rates } from './pricing.ts';
@@ -14,7 +15,7 @@ export type Thing = {
   item?: Item; project?: Project;
   /** For a product being compared, the project it belongs to. */
   of?: Project;
-  /** For a project: its options, cheapest first, and the one you got. */
+  /** For a project: its options, pinned first and then cheapest first, and the one you got. */
   options: Thing[]; chosen?: Thing;
   best?: Best; price: number | null; prices: number[]; unpriced: boolean;
   drop: number; since: string; steps: Step[];
@@ -57,15 +58,15 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
       if (was != null && was - best.total >= Math.max(1, was * .02)) { drop = was - best.total; since = older ? from : base!.at; }
     }
     things.set(item.id, {
-      id: item.id, name: item.name, state: item.archivedAt ? 'have' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
+      id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
       options: [], best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt ? 0 : drop, since, steps,
       kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
-      art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: item.image,
+      art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: isBlankPhoto(item.image) ? '' : item.image,
     });
   }
   for (const project of data.projects) {
-    const options = data.items.filter(i => i.projectId === project.id).map(i => things.get(i.id)!).sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
-    const undecided = options.filter(o => o.state !== 'have'), prices = undecided.flatMap(o => o.price ?? []);
+    const options = data.items.filter(i => i.projectId === project.id).map(i => things.get(i.id)!).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.price ?? Infinity) - (b.price ?? Infinity) || 0);
+    const undecided = options.filter(o => o.state !== 'have'), prices = undecided.flatMap(o => o.price ?? []).sort((a, b) => a - b);
     // Options that share a drawing get a colour each, so they can be told apart.
     const seen = new Map<string, number>();
     for (const o of [...options].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {

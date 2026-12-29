@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
-import { Drawing, Tile, useLook } from '@/components/picture';
+import { Tile, useLook } from '@/components/picture';
 import { useGot } from '@/components/row';
 import { convert, discard, have, intoProject, patch, unhave } from '@/lib/actions';
 import { ago, count, day, findLink, month } from '@/lib/format';
 import { latest, newItem, parseTags, webUrl } from '@/lib/model';
-import { matchPicture, picture, PICTURES, TINTS } from '@/lib/pictures';
+import { matchPicture } from '@/lib/pictures';
 import { aud, money, pointAud } from '@/lib/pricing';
 import { allTags, type Step, type Thing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
+import { ArtPicker } from './art';
 import { KitChips, useDraft } from './parts';
 
 function Chart({ steps }: { steps: Step[] }) {
@@ -24,8 +25,8 @@ function Chart({ steps }: { steps: Step[] }) {
 }
 
 function Hero({ thing }: { thing: Thing }) {
-  const look = useLook(thing, 'photo');
-  return <div className={`pic ${look.photo ? 'photo' : ''}`}>{look.node}</div>;
+  const { push } = useApp(), look = useLook(thing, thing.item ? 'photo' : 'drawing');
+  return <button className={`pic ${look.photo ? 'photo' : ''} ${thing.state === 'gap' ? 'gap' : ''}`} aria-label="Change the picture" onClick={() => push({ k: 'picture', id: thing.id })}>{look.node}<span className="ch">Picture</span></button>;
 }
 function Title({ thing }: { thing: Thing }) {
   const { push } = useApp();
@@ -80,10 +81,10 @@ const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w =
 export const alike = (a: { name: string }, b: { name: string }) => { const theirs = words(b.name); return words(a.name).filter(w => theirs.includes(w)).length; };
 
 function Placeholder({ thing: t }: { thing: Thing }) {
-  const { world, act } = useApp(), got = useGot(), owned = t.state === 'have', look = useLook(t, 'drawing');
+  const { world, act } = useApp(), got = useGot(), owned = t.state === 'have';
   const near = owned ? [] : world.open.filter(o => o.state === 'want' && !o.of && (alike(t, o) || (t.picture && o.picture === t.picture))).slice(0, 3);
   return <><div className="sb">
-    <div className={`pic ${owned ? '' : 'gap'}`}>{look.node}</div><Title thing={t}/>
+    <Hero thing={t}/><Title thing={t}/>
     <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : 'A placeholder. It holds a spot until you know which one.'}</p>
     {!owned && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
       {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? aud(o.price) : 'On your list'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
@@ -94,7 +95,7 @@ function Placeholder({ thing: t }: { thing: Thing }) {
 function Option({ option: o, least, chosen }: { option: Thing; least?: number; chosen: boolean }) {
   const { push } = useApp(), got = useGot(), look = useLook(o, 'photo');
   const note = o.price != null && least != null ? o.price > least ? `${aud(o.price - least)} more. ` : 'Cheapest. ' : '';
-  return <div className="opt"><button className="to" onClick={() => push({ k: 'thing', id: o.id })}><span className={`im ${look.photo ? 'photo' : ''}`}>{look.node}</span><h3>{o.name}</h3></button>
+  return <div className="opt"><button className="to" onClick={() => push({ k: 'thing', id: o.id })}><span className={`im ${look.photo ? 'photo' : ''}`}>{look.node}</span><h3>{o.pinned && <Icon name="pin" className="pin"/>}{o.name}</h3></button>
     <span className="big num">{o.price != null ? <>{o.best!.estimated && '≈ '}{aud(o.price)}</> : 'No price'}</span><p>{note}{o.notes}</p>
     {chosen ? <span className="sm" style={{ display: 'grid', placeItems: 'center' }}>You got this</span> : o.state === 'have' ? <Choose option={o}/> : <button className="sm" onClick={() => got(o)}>Got this one</button>}</div>;
 }
@@ -139,7 +140,7 @@ export function MoreSheet({ id }: { id: string }) {
     {known.length > 0 && <div className="chips wrap" style={{ paddingTop: 10 }}>{known.map(x => <button className="ch" key={x} onClick={() => { haptic(5); tags.set([...mine, x].join(', ')); void act(d => patch(d, t, { tags: [...mine, x] })); }}><Icon name="plus"/>{x}</button>)}</div>}
     <div style={{ paddingTop: 12 }}>
       <div className="shop"><Tile thing={t.chosen ?? t}/><span className="n">Picture</span><button className="sm" onClick={() => push({ k: 'picture', id })}>Change</button></div>
-      {t.state !== 'have' && <div className="shop"><span className="n">Keep at the top of the list</span><button className={`ck ${t.pinned ? 'on' : ''}`} style={{ marginRight: 0 }} aria-pressed={t.pinned} aria-label="Keep at the top of the list" onClick={() => { haptic(6); void act(d => patch(d, t, { pinned: !t.pinned })); }}><i><Icon name="ok"/></i></button></div>}
+      {t.state !== 'have' && <div className="shop"><span className="n">{project ? `Keep first in ${project.name}` : 'Keep at the top of the list'}</span><button className={`ck ${t.pinned ? 'on' : ''}`} style={{ marginRight: 0 }} aria-pressed={t.pinned} aria-label={project ? `Keep first in ${project.name}` : 'Keep at the top of the list'} onClick={() => { haptic(6); void act(d => patch(d, t, { pinned: !t.pinned })); }}><i><Icon name="ok"/></i></button></div>}
       {project && <div className="shop"><span className="n">{t.state === 'have' ? 'Part of' : 'An option for'} {project.name}</span><button className="sm" onClick={() => later(() => void act(d => ({ items: d.items.filter(i => i.id === id).map(i => ({ ...i, projectId: null })), projects: d.projects.filter(p => p.id === project.id && p.chosenId === id).map(p => ({ ...p, chosenId: null })) }), `${t.name} stands on its own now`))}>Take out</button></div>}
       {t.project && !t.options.length && <div className="shop"><span className="n">This is one exact product<small>So you can give it shops and prices</small></span><button className="sm" onClick={turn}>Switch</button></div>}
       {t.item && !project && !t.item.offers.length && !t.image && <div className="shop"><span className="n">This isn’t one exact product<small>Makes it a placeholder you can add options to</small></span><button className="sm" onClick={turn}>Switch</button></div>}
@@ -151,27 +152,16 @@ export function MoreSheet({ id }: { id: string }) {
 }
 
 export function PictureSheet({ id }: { id: string }) {
-  const { world, act, pop } = useApp(), t = world.things.get(id), [filter, setFilter] = useState(''), [error, setError] = useState('');
+  const { world, act, pop } = useApp(), t = world.things.get(id), [error, setError] = useState('');
   const photo = useDraft(t?.image ?? '', value => {
     if (!t) return;
     try { const image = value.trim() ? webUrl(value.trim()) : ''; setError(''); void act(d => patch(d, t, { image })); } catch { setError('Use the full address of a picture, starting with https://.'); }
   });
   if (!t) return null;
-  const set = (changes: { art?: string; tint?: string }) => { haptic(5); void act(d => patch(d, t, changes)); };
-  const current = picture(t.picture), q = filter.trim().toLowerCase(), auto = matchPicture(t.name);
-  const list = q ? PICTURES.filter(p => p.id.includes(q) || p.id === matchPicture(q)) : [...PICTURES].sort((a, b) => Number(b.id === auto) - Number(a.id === auto));
   return <><div className="sb">
     <h2>Picture</h2>
-    <div className="pv" style={{ paddingTop: 0 }}><Tile thing={t}/><div className="chips wrap">
-      <button className="ch" aria-pressed={!t.art} onClick={() => set({ art: '' })}>Automatic</button>
-      {t.image && <button className="ch" aria-pressed={t.art === 'photo'} onClick={() => set({ art: 'photo' })}>Shop photo</button>}
-      <button className="ch" aria-pressed={t.art === 'words'} onClick={() => set({ art: 'words' })}>Just the name</button>
-    </div></div>
-    {current?.colour && t.art !== 'words' && t.art !== 'photo' && <><div className="sec"><h3>Colour</h3></div><div className="sw">{[...new Set([current.colour, ...TINTS])].map((c, n) => <button key={c} style={{ '--k': c } as React.CSSProperties} aria-label={n ? `Colour ${n}` : 'Its own colour'} aria-pressed={n ? t.tint === c : !t.tint || t.tint === c} onClick={() => set({ tint: n ? c : '' })}/>)}</div></>}
-    <div className="sec"><h3>Drawings</h3></div>
-    <input className="fd" type="search" aria-label="Find a drawing" placeholder="Tent, mug, drill…" autoComplete="off" value={filter} onChange={e => setFilter(e.target.value)}/>
-    <div className="set">{list.map(p => <button key={p.id} aria-label={p.id} aria-pressed={t.art === p.id} onClick={() => set({ art: p.id })}><Drawing id={p.id} tint={t.art === p.id || t.picture === p.id ? t.tint : ''}/></button>)}</div>
-    {!list.length && <p className="emp">No drawing of that yet.</p>}
+    <div className="pv" style={{ paddingTop: 0 }}><Tile thing={t}/><p><b>{t.name}</b></p></div>
+    <ArtPicker art={t.art} tint={t.item?.tint ?? t.project?.tint ?? ''} name={t.name} auto={matchPicture(t.name) || (t.of ? world.things.get(t.of.id)?.picture : '')} image={t.image} set={change => void act(d => patch(d, t, change))}/>
     {t.item && <><label className="lb" htmlFor="photo">Photo link</label><input className="fd" id="photo" inputMode="url" autoComplete="off" placeholder="https://" {...photo.bind}/>{error && <p className="err" role="alert">{error}</p>}</>}
   </div><div className="sf"><button className="go" onClick={pop}>Done</button></div></>;
 }

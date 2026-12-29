@@ -1,6 +1,7 @@
 // Reads product details from a shop page. Browsers can't fetch other sites' pages
 // directly (CORS), so this goes through your own small relay (see worker/), then
 // parses the returned HTML here on the device.
+import { isBlankPhoto, plain } from './format.ts';
 import { webUrl } from './model.ts';
 
 export type ImportSettings = { endpoint: string; key: string };
@@ -75,7 +76,8 @@ export function extractProduct(nodes: unknown[], meta: Record<string, string>, t
   const img = list(p?.image)[0]; let image = typeof img === 'string' ? img : img?.url ?? img?.contentUrl;
   image = image ?? meta['og:image'] ?? '';
   try { image = image ? webUrl(new URL(image, url).toString()) : ''; } catch { image = ''; }
-  const name = String(p?.name ?? meta['og:title'] ?? meta['twitter:title'] ?? title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (isBlankPhoto(image)) image = '';
+  const name = plain(String(p?.name ?? meta['og:title'] ?? meta['twitter:title'] ?? title ?? '')).replace(/\s+/g, ' ').trim().slice(0, 200);
   return {
     name, image, price, currency: /^[A-Z]{3}$/.test(currency) ? currency : '', shop: shopName(url, meta['og:site_name']), url,
     warning: price === null ? 'No price found on the page, so add it below.' : !same || !sure ? 'This page lists several versions. Check the price is for yours.' : '',
