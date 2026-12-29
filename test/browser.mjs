@@ -119,7 +119,7 @@ const checks = {
     await button(page, 'Got Camp mattress').click(); await settle(page); assert.match(await sheet(page).innerText(), /Which one did you get\?/);
     await sheet(page).locator('.opt', { hasText: 'Ether Light' }).getByRole('button', { name: 'Got this one' }).click(); await toast(page, 'Hike is complete'); await settle(page);
     assert.equal(await page.locator('.hero.full').count(), 1); assert.equal(await page.locator('.hero .tl.have').count(), 3);
-    await button(page, 'You have Ether Light. Undo').click(); await toast(page, 'Back on your list'); assert.equal(await page.locator('.hero.full').count(), 0);
+    await button(page, 'You have Ether Light. Undo').click(); await toast(page, 'Back in Finds'); assert.equal(await page.locator('.hero.full').count(), 0);
   },
 
   async 'Back closes sheets one at a time, then leaves the kit'({ page, start }) {
@@ -248,9 +248,10 @@ const checks = {
   },
 
   async 'quick taps all count'({ page, start }) {
-    const d = sample(); d.items.push(...['Kettle', 'Dry bag', 'Wetsuit'].map(n => item(n))); await start(d); await page.setViewportSize({ width: 412, height: 1500 });
-    for (const n of ['Kettle', 'Dry bag', 'Wetsuit', 'Garmin']) { const b = await row(page, n).locator('.ck').boundingBox(); await page.touchscreen.tap(b.x + 20, b.y + 25); await page.waitForTimeout(200); }
-    await until(async () => (await read(page)).items.filter(i => i.archivedAt).length === 6, 'all four are ticked');
+    const d = sample(), names = ['Kettle', 'Dry bag', 'Wetsuit', 'Garmin']; d.items.push(...names.slice(0, 3).map(n => item(n))); d.kits = [kit('Boat', names.map(n => find(d, n)))]; await start(d); await page.setViewportSize({ width: 412, height: 1500 });
+    assert.equal(await page.locator('#scr .ck').count(), 0, 'finds aren’t tasks'); await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Boat' }).click(); await settle(page);
+    for (const n of names) { const b = await row(page, n).locator('.ck').boundingBox(); await page.touchscreen.tap(b.x + 20, b.y + 25); await page.waitForTimeout(200); }
+    await until(async () => (await read(page)).items.filter(i => i.archivedAt).length === 6, 'all four are ticked'); await page.goBack(); await settle(page); await page.goBack(); await settle(page);
     const at = async n => { const b = await button(page, n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; }, kits = await at('Kits'), owned = await at('Owned');
     await page.touchscreen.tap(...kits); await page.waitForTimeout(90); await page.touchscreen.tap(...owned); await until(async () => /things you own/.test(await h1(page)), 'the second tab opens');
   },
@@ -300,7 +301,7 @@ const checks = {
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
     state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped|on your list/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
-    await button(page, 'Got Jetboil MiniMo').click(); await toast(page, 'Got it');
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page); await button(sheet(page), 'Got it').click(); await toast(page, 'Got it');
   },
 };
 for (const width of [320, 360]) for (const colorScheme of ['light', 'dark']) checks[`fits ${width} px, ${colorScheme}`] = Object.assign(async ({ page, start }) => {
