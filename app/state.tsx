@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { importProduct, importSettings, RelayError } from '@/lib/importer';
+import { count } from '@/lib/format';
 import { applyReadings, dueOffers, lastCheck, readPrices, rememberCheck, type Summary } from '@/lib/check';
 import type { Data } from '@/lib/model';
 import type { Rates } from '@/lib/pricing';
@@ -12,7 +13,7 @@ import { buildWorld, type World } from '@/lib/things';
 export type Tab = 'finds' | 'kits' | 'owned';
 export type View = { tab: Tab; kit?: string; depth: number };
 export type Sheet =
-  | { k: 'thing' | 'more' | 'picture'; id: string; ask?: boolean }
+  | { k: 'thing' | 'more' | 'picture'; id: string }
   | { k: 'shop'; id: string; offer?: string }
   | { k: 'add'; text?: string; name?: string; project?: string; kit?: string; hint?: string }
   | { k: 'pick' | 'kit'; kit: string }
@@ -138,7 +139,7 @@ export function AppState({ children }: { children: ReactNode }) {
   const checkPrices = useCallback(async (only = '') => {
     if (running.current || !importSettings()) return;
     const due = dueOffers(buildWorld(latest.current, ratesNow.current), { force: !!only, only: only === 'all' ? '' : only });
-    if (!due.length) return;
+    if (!due.length) { if (only) say('There are no shop links to check'); return; }
     running.current = true; setChecking(true);
     try {
       const fresh = await getRates(), before = new Set(buildWorld(latest.current, fresh).drops.map(t => t.id));
@@ -150,7 +151,7 @@ export function AppState({ children }: { children: ReactNode }) {
       rememberCheck(summary); setChecked(summary);
       const now = buildWorld(latest.current, fresh).drops.filter(t => !before.has(t.id));
       if (now.length) say(now.length === 1 ? `${now[0].name} has dropped in price` : `${now.length} finds have dropped in price`);
-      else if (only) say(problem ? problem.message : 'Prices are up to date');
+      else if (only) say(problem ? problem.message : result.missed ? `${count(result.read, 'price')} checked. ${result.missed} couldn’t be read` : 'Prices are up to date');
     } finally { running.current = false; setChecking(false); }
   }, [act, getRates, say]);
   useEffect(() => {

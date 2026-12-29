@@ -45,7 +45,7 @@ export function SettingsSheet() {
 
     <div className="sec"><h3>Read shop pages for me</h3></div>
     <p className="mut">Fills in the name, photo and price from a link, and checks prices again once a day when you open Keepsake. It needs your own free relay. <a href="https://github.com/samjbeach/keepsake#automatic-import" target="_blank" rel="noopener noreferrer">How to set one up</a></p>
-    {canRead && <div className="shop" style={{ marginTop: 6 }}><span className="n">Prices<small>{checking ? 'Checking now' : !checked ? 'Not checked yet' : checked.problem ? checked.problem : `Checked ${ago(checked.at)}${checked.missed ? `. ${count(checked.missed, 'shop')} couldn’t be read` : ''}`}</small></span><button className="sm" disabled={checking} onClick={() => void checkPrices('all')}>Check now</button></div>}
+    {canRead && <div className="shop" style={{ marginTop: 6 }}><span className="n">Prices<small>{checking ? 'Checking now' : !checked ? 'Not checked yet' : checked.problem ? checked.problem : `Checked ${ago(checked.at)}${checked.missed ? `. ${count(checked.missed, 'shop')} couldn’t be read` : ''}`}</small></span><button className="sm" disabled={checking} onClick={() => void checkPrices('all')}>Check all</button></div>}
     <form onSubmit={saveRelay}>
       <label className="lb" htmlFor="relay">Relay address</label><input className="fd" id="relay" type="url" inputMode="url" autoComplete="off" placeholder="https://keepsake-import.you.workers.dev" value={relay.endpoint} onChange={e => setRelay({ ...relay, endpoint: e.target.value })}/>
       <label className="lb" htmlFor="relay-key">Key</label><input className="fd" id="relay-key" type="password" autoComplete="off" value={relay.key} onChange={e => setRelay({ ...relay, key: e.target.value })}/>

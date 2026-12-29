@@ -94,12 +94,12 @@ function Choose({ option }: { option: Thing }) {
   return <button className="sm" onClick={() => { haptic(8); void act(d => have(d, [option])); }}>You have this. Choose it</button>;
 }
 
-function Compare({ thing: t, ask }: { thing: Thing; ask?: boolean }) {
+function Compare({ thing: t }: { thing: Thing }) {
   const { act, close, world } = useApp(), settled = !!t.chosen, cheapest = t.options.find(o => o.state !== 'have' && o.price != null && o.price === t.price);
   const other = () => { haptic([14, 40, 22]); close(); setTimeout(() => void act(d => ({ projects: d.projects.filter(p => p.id === t.id).map(p => ({ ...p, haveAt: new Date().toISOString() })) }), `${t.name} is sorted`), SHEET_AWAY); };
   const reopen = () => { haptic(8); void act(d => unhave(d, t)); };
   return <div className="sb"><Title thing={t}/>
-    <p className="mut num" style={{ padding: '4px 0 14px' }}>{ask && !settled ? 'Which one did you get?' : `${count(t.options.length, 'option')}${cheapest ? `, cheapest at ${cheapest.best!.offer.shop}` : ''}`}</p>
+    <p className="mut num" style={{ padding: '4px 0 14px' }}>{`${count(t.options.length, 'option')}${cheapest ? `, cheapest at ${cheapest.best!.offer.shop}` : ''}`}</p>
     <div className="rail">{t.options.map(o => <Option key={o.id} option={world.things.get(o.id)!} chosen={t.chosen?.id === o.id}/>)}</div>
     {settled || t.state === 'have' ? <button className="tb" onClick={reopen} style={{ marginTop: 10 }}>Keep looking</button> : <button className="tb" onClick={other} style={{ marginTop: 10 }}>I got something else</button>}
     {t.state !== 'have' && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/></>}
@@ -107,10 +107,10 @@ function Compare({ thing: t, ask }: { thing: Thing; ask?: boolean }) {
   </div>;
 }
 
-export function ThingSheet({ id, ask }: { id: string; ask?: boolean }) {
+export function ThingSheet({ id }: { id: string }) {
   const { world } = useApp(), t = world.things.get(id);
   if (!t) return <div className="sb"><p className="emp">This was removed.</p></div>;
-  return t.item ? <Product key={id} thing={t}/> : t.options.length ? <Compare key={id} thing={t} ask={ask}/> : <Placeholder key={id} thing={t}/>;
+  return t.item ? <Product key={id} thing={t}/> : t.options.length ? <Compare key={id} thing={t}/> : <Placeholder key={id} thing={t}/>;
 }
 
 export function MoreSheet({ id }: { id: string }) {

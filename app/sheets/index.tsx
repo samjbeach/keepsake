@@ -9,7 +9,7 @@ import { MoreSheet, PictureSheet, ThingSheet } from './thing';
 
 function Body({ sheet: s }: { sheet: OpenSheet }) {
   switch (s.k) {
-    case 'thing': return <ThingSheet id={s.id} ask={s.ask}/>;
+    case 'thing': return <ThingSheet id={s.id}/>;
     case 'more': return <MoreSheet id={s.id}/>;
     case 'picture': return <PictureSheet id={s.id}/>;
     case 'shop': return <ShopSheet id={s.id} offer={s.offer}/>;

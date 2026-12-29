@@ -17,7 +17,7 @@ export function Owned() {
   const chip = (key: string, name: string) => <button key={key} className="ch" aria-pressed={active === key} onClick={() => glide(() => setFilter(active === key ? '' : key))}>{name}</button>;
   return <>
     <div className="top"><h1>{!owned.length ? 'Nothing here yet' : `${count(owned.length, 'thing')} you own${!world.kits.length ? '' : loose.length ? `, ${loose.length} not in a kit` : ', all in a kit'}`}</h1></div>
-    {!owned.length && <p className="mut">Tick the circle beside something when you get it, or add what you already have with +.</p>}
+    {!owned.length && <p className="mut">Open something and choose Got it when you buy it, or add what you already have with +.</p>}
     {(tags.length > 0 || loose.length > 0) && <div className="chips">{chip('', 'All')}{loose.length > 0 && loose.length < owned.length && chip('-', 'Not in a kit')}{tags.map(t => chip(t, t))}</div>}
     <div className="shelf">{list.map(t => <Piece key={t.id} thing={t}/>)}</div>
   </>;

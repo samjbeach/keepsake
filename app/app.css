@@ -60,6 +60,8 @@ svg { display: block; }
 .top { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 16px; }
 .top h1 { flex: 1; padding-top: 4px; overflow-wrap: anywhere; }
 .top .ib:last-child { margin-right: -10px; }
+.chk { display: flex; align-items: center; justify-content: space-between; margin: -12px 0 8px; font-size: 15px; color: var(--mut); }
+.chk .tb:disabled { opacity: .5; }
 .ib { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; flex: none; }
 .sec { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 26px 0 6px; min-height: 44px; }
 .so { display: flex; align-items: center; color: var(--moss); }
@@ -102,9 +104,7 @@ svg { display: block; }
 .ck i { width: 27px; height: 27px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--mut) 60%, transparent); display: grid; place-items: center; color: #0000; transition: background .15s; }
 .ck .ic { width: 16px; height: 16px; stroke-width: 3.4; }
 .ck[aria-pressed=true] i, .ck.on i { background: var(--lime); border-color: var(--lime); color: var(--onl); }
-.ck.pop i { animation: pop .5s var(--spring); }
 .ck.box i { border-radius: 9px; }
-@keyframes pop { from { scale: .5; } }
 
 /* ---------- price drops: big until you've seen them, then small ---------- */
 .rail { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 20px; margin: 0 -20px; padding: 0 20px; overscroll-behavior-x: contain; }

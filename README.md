@@ -5,7 +5,7 @@ A private list of what you want and what you have, made for a phone. It installs
 - **Finds** are things you're after: a specific product with shops and prices in AUD, or a **placeholder** like "water filter" for when you don't know which one yet.
 - **Projects** compare options for one thing. Add an option to a placeholder and it becomes a project; pick one and it's settled.
 - **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them.
-- **Owned** is everything you've ticked off, plus anything you add as already yours.
+- **Owned** is everything you've marked **Got it**, plus anything you add as already yours.
 
 **Where your data lives:** in this browser on this device (IndexedDB). There's no server and no account. That makes it free to host on GitHub Pages, but it also means:
 
@@ -44,7 +44,7 @@ A browser can't read another website's pages itself, so this uses a tiny relay y
 3. In the Worker's **Settings → Variables and Secrets**, add:
    - `KEEPSAKE_KEY`, type **Secret**: a long random string. Generate one in a password manager.
    - `ALLOWED_ORIGIN`, type **Text**: `https://<your-username>.github.io`
-4. In Keepsake, open **Settings**, enter the Worker's address (`https://keepsake-import.<your-subdomain>.workers.dev`) and the key, then choose **Save**. It checks your saved links straight away.
+4. In Keepsake, open **Settings**, enter the Worker's address (`https://keepsake-import.<your-subdomain>.workers.dev`) and the key, then choose **Save**. It checks your saved links straight away, then once a day when you open the app. **Check all** on Finds does it whenever you like.
 
 The key stays on your phone and in the Worker, never in this repository. Some shops block automated reads, and their prices still need typing in. A price that comes back in another currency, or at less than a quarter or more than four times the last one, is treated as a misread and isn't recorded.
 

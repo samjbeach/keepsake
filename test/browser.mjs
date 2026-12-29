@@ -95,10 +95,10 @@ const checks = {
     await button(page, 'Kits').click(); await settle(page); assert.equal(await h1(page), 'Hike is 1 thing short');
     await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page);
     assert.match(await page.locator('.hero p').innerText(), /2 of 3 here. About \$319 to go/);
-    await button(page, 'Got Camp mattress').click(); await settle(page); assert.match(await sheet(page).innerText(), /Which one did you get\?/);
+    assert.equal(await page.locator('.rw .ck').count(), 0, 'no boxes to tick'); await row(page, 'Camp mattress').locator('.op').click(); await settle(page);
     await sheet(page).locator('.opt', { hasText: 'Ether Light' }).getByRole('button', { name: 'Got this one' }).click(); await toast(page, 'Hike is complete'); await settle(page);
     assert.equal(await page.locator('.hero.full').count(), 1); assert.equal(await page.locator('.hero .tl.have').count(), 3);
-    await button(page, 'You have Ether Light. Undo').click(); await toast(page, 'Back on your list'); assert.equal(await page.locator('.hero.full').count(), 0);
+    await row(page, 'Ether Light').locator('.op').click(); await settle(page); await button(sheet(page), 'Move back to finds').click(); await toast(page, 'Back on your list'); assert.equal(await page.locator('.hero.full').count(), 0);
   },
 
   async 'Back closes sheets one at a time, then leaves the kit'({ page, start }) {
@@ -164,8 +164,9 @@ const checks = {
     await until(async () => await sheet(page).getByLabel('Name', { exact: true }).inputValue() === 'Nemo Fillo', 'the page fills in the name'); assert.equal(await sheet(page).locator('#price').inputValue(), '59');
     await button(sheet(page), 'Save find').click(); await toast(page, 'saved'); { const nemo = (await read(page)).items.find(i => i.name === 'Nemo Fillo'); assert.equal(nemo.image, 'https://cdn.shop.com/p.png'); assert.equal(nemo.offers[0].url, 'https://www.bcf.com.au/fillo'); }
     const n = asked.length; await page.reload(); await page.waitForTimeout(2200); assert.equal(asked.filter((x, i) => i >= n && x.includes('snowys')).length, 0, 'not again the same day');
+    const m = asked.length; assert.match(await page.locator('.chk').innerText(), /Prices checked today/); await button(page, 'Check all').click(); await toast(page, 'couldn’t be read'); assert.deepEqual([...new Set(asked.slice(m).filter(x => !x.endsWith('-pillow')))].sort(), (await read(page)).items.filter(i => !i.archivedAt).flatMap(i => i.offers.map(o => o.url)).sort(), 'every saved link, now');
     await button(page, 'Settings and backup').click(); await settle(page); assert.match(await sheet(page).innerText(), /1 shop couldn’t be read|2 shops couldn’t be read/);
-    for (const [key, text] of [['a-different-secret-now', /didn’t accept the key/], ['short', /KEEPSAKE_KEY of 16/]]) { env.KEEPSAKE_KEY = key; await button(sheet(page), 'Check now').click(); await until(async () => text.test(await sheet(page).innerText()), `explains ${text}`); }
+    for (const [key, text] of [['a-different-secret-now', /didn’t accept the key/], ['short', /KEEPSAKE_KEY of 16/]]) { env.KEEPSAKE_KEY = key; await button(sheet(page), 'Check all').click(); await until(async () => text.test(await sheet(page).innerText()), `explains ${text}`); }
   },
 
   async 'awkward shop pages'({ page, start, url }) {
@@ -197,7 +198,9 @@ const checks = {
 
   async 'selecting several'({ page, start }) {
     await start(withKits());
-    await button(page, 'Select').click(); await row(page, 'Jetboil').locator('.op').click(); await row(page, 'Garmin').locator('.op').click(); await button(page, 'Next').click(); await settle(page);
+    const boxes = page.locator('.rw .ck'); assert.equal(await boxes.count(), 0, 'no boxes until you select');
+    const y = () => row(page, 'Garmin').evaluate(e => e.offsetTop), was = await y(); await button(page, 'Select').click(); assert.equal(await y(), was, 'the list stays put'); assert.equal(await boxes.count(), 4); await button(page, 'Select all').click(); assert.match(await page.locator('#bar').innerText(), /4 selected/); await button(page, 'Select none').click();
+    await row(page, 'Jetboil').locator('.op').click(); await row(page, 'Garmin').locator('.op').click(); await button(page, 'Next').click(); await settle(page);
     await sheet(page).getByLabel('New project').fill('Treat'); await button(sheet(page), 'Create').click(); await toast(page, '2 things in Treat');
     const d = await read(page), treat = d.projects.find(p => p.name === 'Treat'); assert.equal(d.items.filter(i => i.projectId === treat.id).length, 2); assert.ok(d.kits.find(k => k.name === 'Drive').lines.includes(treat.id));
     await button(page, 'Undo').click(); await row(page, 'Jetboil').waitFor(); assert.equal((await read(page)).projects.length, 2);
@@ -228,8 +231,10 @@ const checks = {
 
   async 'quick taps all count'({ page, start }) {
     const d = sample(); d.items.push(...['Kettle', 'Dry bag', 'Wetsuit'].map(n => item(n))); await start(d); await page.setViewportSize({ width: 412, height: 1500 });
+    await button(page, 'Select').click();
     for (const n of ['Kettle', 'Dry bag', 'Wetsuit', 'Garmin']) { const b = await row(page, n).locator('.ck').boundingBox(); await page.touchscreen.tap(b.x + 20, b.y + 25); await page.waitForTimeout(200); }
-    await until(async () => (await read(page)).items.filter(i => i.archivedAt).length === 6, 'all four are ticked');
+    await until(async () => /4 selected/.test(await page.locator('#bar').innerText()), 'all four are ticked');
+    await button(page, 'Next').click(); await settle(page); await button(sheet(page), 'Got them').click(); await until(async () => (await read(page)).items.filter(i => i.archivedAt).length === 6, 'all four are owned'); await settle(page);
     const at = async n => { const b = await button(page, n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; }, kits = await at('Kits'), owned = await at('Owned');
     await page.touchscreen.tap(...kits); await page.waitForTimeout(90); await page.touchscreen.tap(...owned); await until(async () => /things you own/.test(await h1(page)), 'the second tab opens');
   },
@@ -279,7 +284,7 @@ const checks = {
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
     state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped|on your list/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
-    await button(page, 'Got Jetboil MiniMo').click(); await toast(page, 'Got it');
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page); await button(sheet(page), 'Got it').click(); await toast(page, 'Got it');
   },
 };
 for (const width of [320, 360]) for (const colorScheme of ['light', 'dark']) checks[`fits ${width} px, ${colorScheme}`] = Object.assign(async ({ page, start }) => {
