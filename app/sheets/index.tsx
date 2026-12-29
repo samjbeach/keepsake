@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { sheetLeaving, useApp, type OpenSheet } from '../state';
 import { AddSheet } from './add';
 import { BulkSheet, KitSheet, NewKitSheet, PickSheet } from './kit';
+import { PassedSheet, PassSheet } from './pass';
 import { SearchSheet } from './search';
 import { SettingsSheet } from './settings';
 import { ShopSheet } from './shop';
@@ -18,6 +19,8 @@ function Body({ sheet: s }: { sheet: OpenSheet }) {
     case 'kit': return <KitSheet id={s.kit}/>;
     case 'bulk': return <BulkSheet ids={s.ids}/>;
     case 'newkit': return <NewKitSheet ids={s.ids}/>;
+    case 'pass': return <PassSheet ids={s.ids}/>;
+    case 'passed': return <PassedSheet/>;
     case 'search': return <SearchSheet/>;
     case 'settings': return <SettingsSheet/>;
   }

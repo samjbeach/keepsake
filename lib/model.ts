@@ -10,14 +10,16 @@ export function webUrl(raw: string) {
 const url = z.string().max(2048).refine(v => { try { return !v || !!webUrl(v); } catch { return false; } }, 'Enter a valid public website URL.');
 const id = z.string().uuid(), when = z.string().datetime();
 const tags = z.array(z.string().trim().min(1).max(32, 'Keep each tag to 32 characters or fewer.')).max(12, 'Use up to 12 tags.').default([]).transform(list => [...new Set(list.map(t => t.toLowerCase().replace(/\s+/g, ' ')))]);
+/** Decided against: when, and why if you said. The reason outlives putting it back, in case you decide again. */
+const passedAt = when.nullish(), passedWhy = z.string().max(500, 'Keep the reason to 500 characters.').default('');
 /** '' picks a drawing from the name, 'photo' insists on the shop photo, 'words' shows the name, anything else is a drawing's id. */
 const art = z.string().max(40).default(''), tint = z.string().regex(/^(#[0-9a-f]{6})?$/).default('');
 
 export const pointSchema = z.object({ id, price: z.number().finite().nonnegative().max(1e9), currency: z.string().regex(/^[A-Z]{3}$/), shipping: z.number().finite().nonnegative().max(1e9).default(0), audRate: z.number().finite().positive().max(1e9).optional(), rateDate: z.string().max(32).optional(), at: when, source: z.enum(['manual', 'import']) });
 export const offerSchema = z.object({ id, shop: z.string().trim().min(1, 'Add the shop’s name.').max(120), url, history: z.array(pointSchema).max(2000), /** Last time the shop's page was read, whether or not the price had moved. */ checkedAt: when.optional() });
 
-/** One specific product. It is owned once archivedAt is set. */
-export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(200), image: url, notes: z.string().max(4000), tags, projectId: id.nullable().default(null), archivedAt: when.nullish(), pinned: z.boolean().default(false), art, tint, offers: z.array(offerSchema).max(40) }).superRefine((v, ctx) => {
+/** One specific product. It is owned once archivedAt is set, and decided against once passedAt is. */
+export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(200), image: url, notes: z.string().max(4000), tags, projectId: id.nullable().default(null), archivedAt: when.nullish(), passedAt, passedWhy, pinned: z.boolean().default(false), art, tint, offers: z.array(offerSchema).max(40) }).superRefine((v, ctx) => {
   const ids = v.offers.map(o => o.id), urls = v.offers.filter(o => o.url).map(o => webUrl(o.url));
   if (new Set(ids).size !== ids.length || new Set(urls).size !== urls.length) ctx.addIssue({ code: 'custom', message: 'This shop link is already saved for this product.' });
 });
@@ -28,7 +30,7 @@ export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it
  * it is a project being decided. It counts as owned once an option is chosen, or once
  * haveAt is set because you simply have one.
  */
-export const projectSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(80, 'Keep the name to 80 characters.'), notes: z.string().max(4000).default(''), tags, pinned: z.boolean().default(false), haveAt: when.nullish(), chosenId: id.nullish(), art, tint });
+export const projectSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(80, 'Keep the name to 80 characters.'), notes: z.string().max(4000).default(''), tags, pinned: z.boolean().default(false), haveAt: when.nullish(), chosenId: id.nullish(), passedAt, passedWhy, art, tint });
 
 /** A tray of things that go together. Lines are ids of items or projects, and one thing can be in many kits. */
 export const kitSchema = z.object({ id, name: z.string().trim().min(1, 'Give the kit a name.').max(80, 'Keep the name to 80 characters.'), ground: z.number().int().min(0).max(3).default(0), lines: z.array(id).max(500, 'A kit can hold up to 500 things.').transform(l => [...new Set(l)]) });
@@ -42,8 +44,8 @@ export type Kit = z.infer<typeof kitSchema> & Saved;
 export type Data = { items: Item[]; projects: Project[]; kits: Kit[] };
 
 const fresh = (): Saved & { id: string } => ({ id: crypto.randomUUID(), revision: 0, createdAt: new Date().toISOString() });
-export const newItem = (o: Partial<Item> & { name: string }): Item => ({ ...fresh(), image: '', notes: '', tags: [], projectId: null, archivedAt: null, pinned: false, art: '', tint: '', offers: [], ...o });
-export const newProject = (o: Partial<Project> & { name: string }): Project => ({ ...fresh(), notes: '', tags: [], pinned: false, haveAt: null, chosenId: null, art: '', tint: '', ...o });
+export const newItem = (o: Partial<Item> & { name: string }): Item => ({ ...fresh(), image: '', notes: '', tags: [], projectId: null, archivedAt: null, passedAt: null, passedWhy: '', pinned: false, art: '', tint: '', offers: [], ...o });
+export const newProject = (o: Partial<Project> & { name: string }): Project => ({ ...fresh(), notes: '', tags: [], pinned: false, haveAt: null, chosenId: null, passedAt: null, passedWhy: '', art: '', tint: '', ...o });
 export const newKit = (o: Partial<Kit> & { name: string }): Kit => ({ ...fresh(), ground: 0, lines: [], ...o });
 
 export const latest = (o: Offer): Point | undefined => o.history[o.history.length - 1];

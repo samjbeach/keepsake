@@ -5,8 +5,8 @@ import { latest, type Data, type Item, type Kit, type Offer, type Project } from
 import { TINTS, matchPicture, picture } from './pictures.ts';
 import { pointAud, type Rates } from './pricing.ts';
 
-/** have: yours. want: a product to buy. deciding: a project with options. gap: a placeholder. */
-export type State = 'have' | 'want' | 'deciding' | 'gap';
+/** have: yours. want: a product you like. deciding: a project with options. gap: a placeholder. passed: decided against. */
+export type State = 'have' | 'want' | 'deciding' | 'gap' | 'passed';
 export type Step = { at: string; total: number; shop: string };
 export type Best = { offer: Offer; total: number; estimated: boolean };
 export type Thing = {
@@ -17,6 +17,10 @@ export type Thing = {
   of?: Project;
   /** For a project: its options, pinned first and then cheapest first, and the one you got. */
   options: Thing[]; chosen?: Thing;
+  /** For a project: options you decided against. They aren't in options. */
+  passed: Thing[];
+  /** When you decided against it, and why if you said. */
+  passedAt: string; why: string;
   best?: Best; price: number | null; prices: number[]; unpriced: boolean;
   drop: number; since: string; steps: Step[];
   /** The recorded price behind a drop worth announcing: read from the shop, not typed in by you, and still on its way down. */
@@ -30,6 +34,8 @@ export type World = {
   things: Map<string, Thing>; kits: KitView[];
   /** What the Finds list shows: everything not yet yours, with options folded into their projects. */
   open: Thing[]; owned: Thing[]; drops: Thing[];
+  /** Decided against, latest first. */
+  passed: Thing[];
 };
 
 const drawing = (row: { art: string; name: string }) => picture(row.art) ? row.art : matchPicture(row.name);
@@ -41,7 +47,7 @@ const total = (offer: Offer, rates: Rates, at?: string) => {
 };
 
 export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): World {
-  const things = new Map<string, Thing>(), projects = new Map(data.projects.map(p => [p.id, p])), open: Thing[] = [], owned: Thing[] = [];
+  const things = new Map<string, Thing>(), projects = new Map(data.projects.map(p => [p.id, p])), open: Thing[] = [], owned: Thing[] = [], passed: Thing[] = [];
   const inKits = (...ids: (string | undefined)[]) => data.kits.filter(k => ids.some(id => id && k.lines.includes(id)));
 
   for (const item of data.items) {
@@ -63,14 +69,15 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
       }
     }
     things.set(item.id, {
-      id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
-      options: [], best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt ? 0 : drop, since, sale, steps,
+      id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : item.passedAt ? 'passed' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
+      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt || item.passedAt ? 0 : drop, since, sale, steps,
       kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
       art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: isBlankPhoto(item.image) ? '' : item.image,
     });
   }
   for (const project of data.projects) {
-    const options = data.items.filter(i => i.projectId === project.id).map(i => things.get(i.id)!).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.price ?? Infinity) - (b.price ?? Infinity) || 0);
+    const all = data.items.filter(i => i.projectId === project.id).map(i => things.get(i.id)!), against = all.filter(o => o.state === 'passed');
+    const options = all.filter(o => o.state !== 'passed').sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.price ?? Infinity) - (b.price ?? Infinity) || 0);
     const undecided = options.filter(o => o.state !== 'have'), prices = undecided.flatMap(o => o.price ?? []).sort((a, b) => a - b);
     // Options that share a drawing get a colour each, so they can be told apart.
     const seen = new Map<string, number>();
@@ -82,22 +89,24 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     // Before kits, an option could be bought without closing its project. If nothing else is left to choose, that settled it.
     const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
     things.set(project.id, {
-      id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
-      options, chosen, price: prices[0] ?? null, prices, unpriced: false, drop: 0, since: '', sale: '', steps: [],
+      id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
+      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, prices, unpriced: false, drop: 0, since: '', sale: '', steps: [],
       kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
     });
   }
-  const settled = (project?: Project) => !!project && things.get(project.id)!.state === 'have';
+  const settled = (project?: Project) => !!project && ['have', 'passed'].includes(things.get(project.id)!.state);
   for (const thing of things.values()) {
     if (thing.state === 'have') { if (!thing.chosen) owned.push(thing); }
+    else if (thing.state === 'passed') passed.push(thing);
     else if (!thing.of) open.push(thing);
   }
   const byNew = (a: Thing, b: Thing) => b.createdAt.localeCompare(a.createdAt);
   const kits = data.kits.map(kit => {
-    const lines = kit.lines.flatMap(id => things.get(id) ?? []), missing = lines.filter(t => t.state !== 'have');
+    // Something decided against isn't missing. Its place is only hidden, so putting it back fills it in again.
+    const lines = kit.lines.flatMap(id => things.get(id) ?? []).filter(t => t.state !== 'passed'), missing = lines.filter(t => t.state !== 'have');
     return { kit, lines, missing, ready: lines.length - missing.length, complete: lines.length > 0 && !missing.length, cost: missing.reduce((sum, t) => sum + (t.price ?? 0), 0), unpriced: missing.filter(t => t.price == null).length };
   });
-  return { things, kits, open: open.sort(byNew), owned: owned.sort(byNew), drops: [...things.values()].filter(t => t.state === 'want' && t.sale && !settled(t.of)).sort((a, b) => b.drop - a.drop) };
+  return { things, kits, open: open.sort(byNew), owned: owned.sort(byNew), passed: passed.sort((a, b) => b.passedAt.localeCompare(a.passedAt)), drops: [...things.values()].filter(t => t.state === 'want' && t.sale && !settled(t.of)).sort((a, b) => b.drop - a.drop) };
 }
 
 export type Sort = 'new' | 'price' | 'kits' | 'name';
@@ -115,7 +124,7 @@ export const hasTag = (thing: Thing, tag: string) => !tag || thing.tags.includes
 export function search(things: Iterable<Thing>, query: string) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return !terms.length ? [] : [...things].filter(t => {
-    const text = [t.name, t.notes, ...t.tags, t.of?.name ?? '', ...(t.item?.offers.map(o => o.shop) ?? [])].join(' ').toLocaleLowerCase();
+    const text = [t.name, t.notes, t.passedAt && t.why, ...t.tags, t.of?.name ?? '', ...(t.item?.offers.map(o => o.shop) ?? [])].join(' ').toLocaleLowerCase();
     return !t.chosen && terms.every(term => text.includes(term));
   });
 }

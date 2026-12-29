@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { Tile, useLook } from '@/components/picture';
-import { useGot } from '@/components/row';
-import { convert, discard, have, intoProject, patch, unhave } from '@/lib/actions';
+import { Row, useGot } from '@/components/row';
+import { convert, discard, have, intoProject, patch, unhave, unpass } from '@/lib/actions';
 import { ago, count, day, findLink, month } from '@/lib/format';
 import { latest, newItem, parseTags, webUrl } from '@/lib/model';
 import { matchPicture } from '@/lib/pictures';
@@ -26,6 +26,24 @@ function Notes({ thing }: { thing: Thing }) {
   return <><label className="lb" htmlFor={`notes-${thing.id}`}>Notes</label><textarea className="fd" id={`notes-${thing.id}`} maxLength={4000} placeholder="Size, colour, why you liked it" {...notes.bind}/></>;
 }
 
+/** When you decided against it, and why. */
+function Against({ thing: t }: { thing: Thing }) {
+  const { act } = useApp(), why = useDraft(t.why, value => void act(d => patch(d, t, { passedWhy: value.trim() })));
+  return <><p className="mut">You decided against this {ago(t.passedAt)}.</p><label className="lb" htmlFor={`why-${t.id}`}>Why</label><input className="fd" id={`why-${t.id}`} maxLength={500} autoComplete="off" placeholder="If you’d like to remember" {...why.bind}/></>;
+}
+function Again({ thing: t }: { thing: Thing }) {
+  const { act } = useApp();
+  return <button className="go alt" onClick={() => { haptic(8); void act(d => unpass(d, t), t.of ? `Back in ${t.of.name}` : 'Back in Finds'); }}>Consider it again</button>;
+}
+function Decide({ thing: t }: { thing: Thing }) {
+  const { push } = useApp();
+  return <button className="go alt" onClick={() => push({ k: 'pass', ids: [t.id] })}>Decided against</button>;
+}
+/** Options you've ruled out stay with their project, out of the way. */
+function RuledOut({ thing: t }: { thing: Thing }) {
+  return t.passed.length ? <><div className="sec"><h3>Decided against</h3></div>{t.passed.map(o => <Row key={o.id} thing={o} plain/>)}</> : null;
+}
+
 function Shops({ thing }: { thing: Thing }) {
   const { push, rates, canRead, checking, checkPrices } = useApp(), item = thing.item!, records = item.offers.flatMap(o => o.history.map(p => ({ ...p, shop: o.shop }))).sort((a, b) => b.at.localeCompare(a.at));
   const rows = item.offers.map(offer => { const point = latest(offer); return { offer, point, cost: point ? pointAud(point, rates) : null }; }).sort((a, b) => (a.cost?.total ?? Infinity) - (b.cost?.total ?? Infinity));
@@ -42,15 +60,15 @@ function Shops({ thing }: { thing: Thing }) {
 }
 
 function Product({ thing: t }: { thing: Thing }) {
-  const { world, push } = useApp(), got = useGot(), project = t.of && world.things.get(t.of.id), owned = t.state === 'have', settled = project?.state === 'have';
+  const { world, push } = useApp(), got = useGot(), project = t.of && world.things.get(t.of.id), owned = t.state === 'have', against = t.state === 'passed', settled = project?.state === 'have';
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
-    {project && <button className="tb" onClick={() => push({ k: 'thing', id: project.id })}>{project.chosen?.id === t.id ? `Chosen from ${count(project.options.length, 'option')} for ${project.name}` : settled ? `Not chosen for ${project.name}` : `An option for ${project.name}`}</button>}
-    {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
+    {project && <button className="tb" onClick={() => push({ k: 'thing', id: project.id })}>{project.chosen?.id === t.id ? `Chosen from ${count(project.options.length, 'option')} for ${project.name}` : settled ? `Not chosen for ${project.name}` : `An option for ${project.name}${project.state === 'passed' ? ', which you decided against' : ''}`}</button>}
+    {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : against ? <Against thing={t}/> : t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
     <Shops thing={t}/>
-    {(!project || project.chosen?.id === t.id) && <KitChips thing={t}/>}
+    {!against && (!project || project.chosen?.id === t.id) && <KitChips thing={t}/>}
     <Notes thing={t}/>
-  </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>Move back to finds</button> : <button className="go" onClick={() => got(t)}><Icon name="ok"/>Got it</button>}</div></>;
+  </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>Move back to finds</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>Got it</button></>}</div></>;
 }
 
 /** A name, or a link, becomes an option for this project. */
@@ -70,23 +88,24 @@ const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w =
 export const alike = (a: { name: string }, b: { name: string }) => { const theirs = words(b.name); return words(a.name).filter(w => theirs.includes(w)).length; };
 
 function Placeholder({ thing: t }: { thing: Thing }) {
-  const { world, act } = useApp(), got = useGot(), owned = t.state === 'have';
-  const near = owned ? [] : world.open.filter(o => o.state === 'want' && !o.of && (alike(t, o) || (t.picture && o.picture === t.picture))).slice(0, 3);
+  const { world, act } = useApp(), got = useGot(), owned = t.state === 'have', against = t.state === 'passed';
+  const near = owned || against ? [] : world.open.filter(o => o.state === 'want' && !o.of && (alike(t, o) || (t.picture && o.picture === t.picture))).slice(0, 3);
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
-    <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : 'A placeholder. It holds a spot until you know which one.'}</p>
-    {!owned && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
+    {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : 'A placeholder. It holds a spot until you know which one.'}</p>}
+    {!owned && !against && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
       {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? aud(o.price) : 'On your list'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
-    <KitChips thing={t}/><Notes thing={t}/>
-  </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>I still need one</button> : <button className="go" onClick={() => got(t)}><Icon name="ok"/>I have one</button>}</div></>;
+    <RuledOut thing={t}/>
+    {!against && <KitChips thing={t}/>}<Notes thing={t}/>
+  </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>I still need one</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>I have one</button></>}</div></>;
 }
 
-function Option({ option: o, chosen }: { option: Thing; chosen: boolean }) {
+function Option({ option: o, chosen, shut }: { option: Thing; chosen: boolean; shut: boolean }) {
   const { push } = useApp(), got = useGot(), look = useLook(o, 'photo');
   const shop = (o.best?.offer ?? o.item!.offers[0])?.shop;
   return <div className="opt"><button className="to" onClick={() => push({ k: 'thing', id: o.id })}><span className={`im ${look.photo ? 'photo' : ''}`}>{look.node}</span><h3>{o.pinned && <Icon name="pin" className="pin"/>}{o.name}</h3></button>
     <span className="big num">{o.price != null ? <>{o.best!.estimated && '≈ '}{aud(o.price)}</> : 'No price'}</span>{shop && <span className="at">{shop}</span>}<p>{o.notes}</p>
-    {chosen ? <span className="sm" style={{ display: 'grid', placeItems: 'center' }}>You got this</span> : o.state === 'have' ? <Choose option={o}/> : <button className="sm" onClick={() => got(o)}>Got this one</button>}</div>;
+    {chosen ? <span className="sm" style={{ display: 'grid', placeItems: 'center' }}>You got this</span> : shut ? null : o.state === 'have' ? <Choose option={o}/> : <button className="sm" onClick={() => got(o)}>Got this one</button>}</div>;
 }
 /** An option you already owned before the project was settled. */
 function Choose({ option }: { option: Thing }) {
@@ -95,16 +114,18 @@ function Choose({ option }: { option: Thing }) {
 }
 
 function Compare({ thing: t, ask }: { thing: Thing; ask?: boolean }) {
-  const { act, close, world } = useApp(), settled = !!t.chosen, cheapest = t.options.find(o => o.state !== 'have' && o.price != null && o.price === t.price);
+  const { act, close, world, push } = useApp(), settled = !!t.chosen, against = t.state === 'passed', cheapest = t.options.find(o => o.state !== 'have' && o.price != null && o.price === t.price);
   const other = () => { haptic([14, 40, 22]); close(); setTimeout(() => void act(d => ({ projects: d.projects.filter(p => p.id === t.id).map(p => ({ ...p, haveAt: new Date().toISOString() })) }), `${t.name} is sorted`), SHEET_AWAY); };
   const reopen = () => { haptic(8); void act(d => unhave(d, t)); };
-  return <div className="sb"><Title thing={t}/>
+  return <><div className="sb"><Title thing={t}/>
+    {against && <Against thing={t}/>}
     <p className="mut num" style={{ padding: '4px 0 14px' }}>{ask && !settled ? 'Which one did you get?' : `${count(t.options.length, 'option')}${cheapest ? `, cheapest at ${cheapest.best!.offer.shop}` : ''}`}</p>
-    <div className="rail">{t.options.map(o => <Option key={o.id} option={world.things.get(o.id)!} chosen={t.chosen?.id === o.id}/>)}</div>
-    {settled || t.state === 'have' ? <button className="tb" onClick={reopen} style={{ marginTop: 10 }}>Keep looking</button> : <button className="tb" onClick={other} style={{ marginTop: 10 }}>I got something else</button>}
-    {t.state !== 'have' && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/></>}
-    <KitChips thing={t}/><Notes thing={t}/>
-  </div>;
+    <div className="rail">{t.options.map(o => <Option key={o.id} option={world.things.get(o.id)!} chosen={t.chosen?.id === o.id} shut={against}/>)}</div>
+    {settled || t.state === 'have' ? <button className="tb" onClick={reopen} style={{ marginTop: 10 }}>Keep looking</button> : !against && <div className="tbs"><button className="tb" onClick={other}>I got something else</button><button className="tb" onClick={() => push({ k: 'pass', ids: [t.id] })}>Decided against all of them</button></div>}
+    {t.state !== 'have' && !against && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/></>}
+    <RuledOut thing={t}/>
+    {!against && <KitChips thing={t}/>}<Notes thing={t}/>
+  </div>{against && <div className="sf"><Again thing={t}/></div>}</>;
 }
 
 export function ThingSheet({ id, ask }: { id: string; ask?: boolean }) {
@@ -118,7 +139,7 @@ export function MoreSheet({ id }: { id: string }) {
   const name = useDraft(t?.name ?? '', value => { if (value.trim() && t) void act(d => patch(d, t, { name: value.trim() })); });
   const tags = useDraft(t?.tags.join(', ') ?? '', value => { if (t) void act(d => patch(d, t, { tags: parseTags(value) })); });
   if (!t) return null;
-  const mine = parseTags(tags.bind.value), known = allTags([...world.things.values()]).filter(x => !mine.includes(x)).slice(0, 12), project = t.of;
+  const mine = parseTags(tags.bind.value), open = t.state !== 'have' && t.state !== 'passed', known = allTags([...world.things.values()]).filter(x => !mine.includes(x)).slice(0, 12), project = t.of;
   const later = (run: () => void) => { close(); setTimeout(run, SHEET_AWAY); };
   // The sheet underneath shows the old record, so converting closes both.
   const turn = () => later(() => void act(d => convert(d, t), t.item ? `${t.name} is a placeholder now` : `${t.name} is a product now`));
@@ -129,13 +150,14 @@ export function MoreSheet({ id }: { id: string }) {
     {known.length > 0 && <div className="chips wrap" style={{ paddingTop: 10 }}>{known.map(x => <button className="ch" key={x} onClick={() => { haptic(5); tags.set([...mine, x].join(', ')); void act(d => patch(d, t, { tags: [...mine, x] })); }}><Icon name="plus"/>{x}</button>)}</div>}
     <div style={{ paddingTop: 12 }}>
       <div className="shop"><Tile thing={t.chosen ?? t}/><span className="n">Picture</span><button className="sm" onClick={() => push({ k: 'picture', id })}>Change</button></div>
-      {t.state !== 'have' && <div className="shop"><span className="n">{project ? `Keep first in ${project.name}` : 'Keep at the top of the list'}</span><button className={`ck ${t.pinned ? 'on' : ''}`} style={{ marginRight: 0 }} aria-pressed={t.pinned} aria-label={project ? `Keep first in ${project.name}` : 'Keep at the top of the list'} onClick={() => { haptic(6); void act(d => patch(d, t, { pinned: !t.pinned })); }}><i><Icon name="ok"/></i></button></div>}
+      {open && <div className="shop"><span className="n">{project ? `Keep first in ${project.name}` : 'Keep at the top of the list'}</span><button className={`ck ${t.pinned ? 'on' : ''}`} style={{ marginRight: 0 }} aria-pressed={t.pinned} aria-label={project ? `Keep first in ${project.name}` : 'Keep at the top of the list'} onClick={() => { haptic(6); void act(d => patch(d, t, { pinned: !t.pinned })); }}><i><Icon name="ok"/></i></button></div>}
       {project && <div className="shop"><span className="n">{t.state === 'have' ? 'Part of' : 'An option for'} {project.name}</span><button className="sm" onClick={() => later(() => void act(d => ({ items: d.items.filter(i => i.id === id).map(i => ({ ...i, projectId: null })), projects: d.projects.filter(p => p.id === project.id && p.chosenId === id).map(p => ({ ...p, chosenId: null })) }), `${t.name} stands on its own now`))}>Take out</button></div>}
-      {t.project && !t.options.length && <div className="shop"><span className="n">This is one exact product<small>So you can give it shops and prices</small></span><button className="sm" onClick={turn}>Switch</button></div>}
+      {t.project && !t.options.length && !t.passed.length && <div className="shop"><span className="n">This is one exact product<small>So you can give it shops and prices</small></span><button className="sm" onClick={turn}>Switch</button></div>}
       {t.item && !project && !t.item.offers.length && !t.image && <div className="shop"><span className="n">This isn’t one exact product<small>Makes it a placeholder you can add options to</small></span><button className="sm" onClick={turn}>Switch</button></div>}
     </div>
+    {open && <p className="hint">Remove deletes it for good. To keep a record, choose Decided against instead.</p>}
   </div><div className="sf">
-    <button className="go alt" onClick={() => later(() => void act(d => discard(d, [t]), t.options.length ? `${t.name} removed. Its options are still saved` : `${t.name} removed`))}>Remove</button>
+    <button className="go alt" onClick={() => later(() => void act(d => discard(d, [t]), t.options.length + t.passed.length ? `${t.name} removed. Its options are still saved` : `${t.name} removed`))}>Remove</button>
     <button className="go" onClick={sheets.length > 1 ? pop : close}>Done</button>
   </div></>;
 }

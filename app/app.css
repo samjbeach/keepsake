@@ -76,7 +76,8 @@ svg { display: block; }
 .tl img { width: 100%; height: 100%; object-fit: contain; padding: 9%; mix-blend-mode: multiply; }
 .tl em { font: 500 min(19cqw,17px)/1.1 'Hanken Grotesk', sans-serif; text-align: center; padding: 0 7cqw; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .tl.have { background: var(--pic); color: #203b32; }
-.tl.want, .tl.deciding { background: var(--pic); color: #5c6b61; box-shadow: inset 0 0 0 1.5px light-dark(#e2e7df, #0000); }
+.tl.want, .tl.deciding, .tl.passed { background: var(--pic); color: #5c6b61; box-shadow: inset 0 0 0 1.5px light-dark(#e2e7df, #0000); }
+.tl.passed > * { opacity: .55; }
 .tl.gap { border: 1.5px dashed color-mix(in oklab, var(--mut) 60%, transparent); }
 .tl .fan { position: absolute; width: 56%; height: 56%; display: grid; place-items: center; }
 .tl .fan > * { width: 100%; height: 100%; }
@@ -93,7 +94,7 @@ svg { display: block; }
 .rw .tl { width: 58px; }
 .tx { flex: 1; display: grid; gap: 1px; line-height: 1.28; }
 .tx b { font-weight: 600; font-size: 16.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.tx > span { font-size: 14.5px; color: var(--mut); }
+.tx > span { font-size: 14.5px; color: var(--mut); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .pin { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; color: var(--moss); }
 .pr { font-weight: 700; text-align: right; white-space: nowrap; }
 .pr small { display: block; font-size: 13px; font-weight: 600; color: var(--moss); }
@@ -163,6 +164,8 @@ svg { display: block; }
 .sm.dk { background: var(--go); color: var(--ongo); }
 .tb { min-height: 44px; font-weight: 600; font-size: 15px; color: var(--moss); display: inline-flex; align-items: center; gap: 6px; }
 
+.tbs { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; margin-top: 10px; }
+
 .shelf { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px 12px; padding-top: 16px; }
 .shelf button { display: grid; gap: 7px; align-content: start; font-size: 14px; line-height: 1.25; font-weight: 500; position: relative; }
 .shelf .tl { width: 100%; }
@@ -185,6 +188,7 @@ dialog[open]::backdrop { opacity: .5; }
 .pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .sb { overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 20px; flex: 1; min-height: 0; }
 .sf { padding: 10px 20px calc(16px + var(--sb)); display: flex; gap: 10px; flex: none; }
+@media (max-width: 350px) { .sf .go { font-size: 16px; } }
 .sb:last-child { padding-bottom: calc(24px + var(--sb)); }
 .sb .sec { padding: 20px 0 2px; }
 .sb .sec h3 { font-size: 17px; }

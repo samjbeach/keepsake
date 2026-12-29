@@ -14,7 +14,7 @@ export function rememberCheck(summary: Summary) { try { localStorage.setItem(KEY
 
 /** Shop links worth reading again, longest unread first. With force, everything. */
 export function dueOffers(world: World, { force = false, only = '', now = Date.now() } = {}): Due[] {
-  return [...world.things.values()].filter(t => t.item && t.state === 'want' && !(t.of && world.things.get(t.of.id)?.state === 'have') && (!only || t.id === only))
+  return [...world.things.values()].filter(t => t.item && t.state === 'want' && !(t.of && ['have', 'passed'].includes(world.things.get(t.of.id)!.state)) && (!only || t.id === only))
     .flatMap(t => t.item!.offers.filter(o => o.url).map(o => ({ item: t.id, offer: o.id, url: o.url, at: o.checkedAt ?? latest(o)?.at ?? '' })))
     .filter(o => force || !o.at || now - Date.parse(o.at) > DUE)
     .sort((a, b) => a.at.localeCompare(b.at)).slice(0, MOST).map(({ item, offer, url }) => ({ item, offer, url }));

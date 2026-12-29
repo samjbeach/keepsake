@@ -25,6 +25,8 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   try { url = found ? webUrl(found.url) : ''; } catch { /* Not a public address, or not finished. */ }
   const name = (url ? typed ?? (cleanTitle(found!.rest) || nameFromLink(url)) : text).trim(), product = !!url || exact;
   const saved = url ? data.items.find(i => i.offers.some(o => o.url === url)) : undefined;
+  // The decision may have been about the whole project this was an option for.
+  const was = saved && world.things.get(saved.id), gone = [was, was?.of && world.things.get(was.of.id)].find(t => t?.state === 'passed');
   const same = !url && name.length > 2 ? [...world.things.values()].filter(t => !t.chosen && t.name.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
   const target = world.things.get(project), places = world.open.filter(t => t.project).map(t => ({ t, n: alike({ name }, t) })).sort((a, b) => b.n - a.n).slice(0, 8);
 
@@ -87,7 +89,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
     <input className="fd" data-focus={!first || undefined} aria-label="Paste a link, or just name it" placeholder="Paste a link, or just name it" autoComplete="off" enterKeyHint="done" value={text} onChange={e => { setText(e.target.value); setTyped(null); touched.current.name = false; }}/>
     {!text.trim() && <p className="hint">{hint ? `${hint} ` : ''}A link saves that product. A name on its own, like “headlamp”, saves a placeholder until you know which one.</p>}
     {found && !url && <p className="err" role="alert">That isn’t a public web address.</p>}
-    {saved && <><p className="hint">You’ve already saved this one.</p><Row thing={world.things.get(saved.id)!} plain/></>}
+    {saved && <><p className="hint">{gone ? 'You’ve been here before, and decided against it.' : 'You’ve already saved this one.'}</p><Row thing={gone ?? world.things.get(saved.id)!} plain/></>}
     {name && !saved && <>
       {reading && <p className="hint" role="status"><Icon name="turn" className="spin"/>Reading the page</p>}
       {!reading && note && <p className="hint" role="status">{note}</p>}

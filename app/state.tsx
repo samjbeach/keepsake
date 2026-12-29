@@ -16,9 +16,9 @@ export type Sheet =
   | { k: 'shop'; id: string; offer?: string }
   | { k: 'add'; text?: string; name?: string; project?: string; kit?: string; hint?: string }
   | { k: 'pick' | 'kit'; kit: string }
-  | { k: 'bulk'; ids: string[] }
+  | { k: 'bulk' | 'pass'; ids: string[] }
   | { k: 'newkit'; ids?: string[] }
-  | { k: 'search' | 'settings' };
+  | { k: 'search' | 'settings' | 'passed' };
 export type OpenSheet = Sheet & { n: number };
 type Toast = { text: string; action?: { label: string; run: () => void }; key: number };
 type Note = string | ((world: World) => string);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { haptic, SHEET_AWAY, useApp } from '@/app/state';
 import { have, unhave } from '@/lib/actions';
-import { count } from '@/lib/format';
+import { ago, count } from '@/lib/format';
 import { aud } from '@/lib/pricing';
 import type { Thing } from '@/lib/things';
 import { Icon } from './icons';
@@ -48,6 +48,7 @@ export function useSelect(id: string) {
 }
 
 function about(t: Thing, inKit: boolean) {
+  if (t.state === 'passed') return `Decided against ${ago(t.passedAt)}${t.why ? `: ${t.why}` : ''}`;
   const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
   const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? '' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
   const text = [what, where].filter(Boolean).join(', ');
@@ -57,7 +58,7 @@ function about(t: Thing, inKit: boolean) {
 export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; inKit?: boolean; plain?: boolean }) {
   const { open, push, sheets } = useApp(), { selecting, on, toggle, hold } = useSelect(t.id), picking = selecting && !plain && !inKit;
   const show = () => (sheets.length ? push : open)({ k: 'thing', id: t.chosen?.id ?? t.id });
-  const price = t.state === 'have' ? null : t.price;
+  const price = t.state === 'have' || t.state === 'passed' ? null : t.price;
   return <div className="rw" data-g={t.id}>
     <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
       <Tile thing={t}/>

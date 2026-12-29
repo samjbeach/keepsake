@@ -77,8 +77,8 @@ export function onExternalChange(listener: () => void) {
 
 // Records from version 1 lack the newer fields.
 const filled = {
-  items: (i: Item): Item => ({ ...i, tags: i.tags ?? [], projectId: i.projectId ?? null, pinned: i.pinned ?? false, art: i.art ?? '', tint: i.tint ?? '' }),
-  projects: (p: Project): Project => ({ ...p, notes: p.notes ?? '', tags: p.tags ?? [], pinned: p.pinned ?? false, art: p.art ?? '', tint: p.tint ?? '' }),
+  items: (i: Item): Item => ({ ...i, tags: i.tags ?? [], projectId: i.projectId ?? null, passedWhy: i.passedWhy ?? '', pinned: i.pinned ?? false, art: i.art ?? '', tint: i.tint ?? '' }),
+  projects: (p: Project): Project => ({ ...p, notes: p.notes ?? '', tags: p.tags ?? [], passedWhy: p.passedWhy ?? '', pinned: p.pinned ?? false, art: p.art ?? '', tint: p.tint ?? '' }),
   kits: (k: Kit): Kit => k,
 };
 const newestFirst = (a: Row, b: Row) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '');

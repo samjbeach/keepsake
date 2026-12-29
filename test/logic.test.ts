@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lowest, spanAt, spans, ticks } from '../lib/graph.ts';
-import { convert, discard, have, intoProject, record, setInKit, unhave } from '../lib/actions.ts';
+import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass } from '../lib/actions.ts';
 import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
 import { ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
@@ -44,6 +44,31 @@ test('one thing fills its place in every kit', () => {
   let d = data({ items: [lamp], kits });
   d = apply(d, have(d, [buildWorld(d).things.get(lamp.id)!]));
   assert.ok(buildWorld(d).kits.every(k => k.complete));
+});
+
+test('deciding against something keeps it, but out of the way', () => {
+  const stove = newItem({ name: 'Stove', notes: 'for Tassie', offers: [shop('One', pt(100, 30), pt(80, 2))] }), lamp = newItem({ name: 'Lamp', archivedAt: daysAgo(3) }), kit = newKit({ name: 'Hike', lines: [stove.id, lamp.id] });
+  const d0 = data({ items: [stove, lamp], kits: [kit] }), d = apply(d0, pass(d0, [...buildWorld(d0).things.values()], ' too heavy ')), w = buildWorld(d), t = w.things.get(stove.id)!;
+  assert.deepEqual([t.state, t.why, t.drop, t.notes, t.item!.offers[0].history.length], ['passed', 'too heavy', 0, 'for Tassie', 2]);
+  assert.deepEqual([w.open.length, w.passed.map(t => t.name), w.owned.map(t => t.name)], [0, ['Stove'], ['Lamp']], 'what you own is left alone');
+  assert.deepEqual([w.kits[0].lines.length, w.kits[0].complete], [1, true], 'a kit doesn’t wait for it');
+  assert.deepEqual(search(w.things.values(), 'heavy').map(t => t.name), ['Stove']);
+  assert.equal(dueOffers(w, { force: true }).length, 0, 'its price isn’t checked');
+  const back = buildWorld(apply(d, unpass(d, t)));
+  assert.deepEqual([back.open.map(t => t.name), back.passed.length, back.kits[0].missing.map(t => t.name)], [['Stove'], 0, ['Stove']], 'its place in the kit was kept');
+  const got = apply(d, have(d, [t])); assert.equal(got.items.find(i => i.id === stove.id)!.passedAt, null, 'getting it settles the question');
+  const turned = apply(d, convert(d, t)); assert.deepEqual([turned.projects[0].passedAt, turned.projects[0].passedWhy], [t.passedAt, 'too heavy'], 'it survives becoming a placeholder');
+});
+
+test('deciding against options, and against the whole project', () => {
+  const p = newProject({ name: 'Water filter' }), of = (name: string, price: number) => newItem({ name, projectId: p.id, offers: [shop(name, pt(price))] }), a = of('Sawyer', 60), b = of('BeFree', 75), kit = newKit({ name: 'Hike', lines: [p.id] });
+  let d = data({ projects: [p], items: [a, b], kits: [kit] }); const at = (id: string) => buildWorld(d).things.get(id)!;
+  d = apply(d, pass(d, [at(a.id)]));
+  assert.deepEqual([at(p.id).state, at(p.id).options.map(o => o.name), at(p.id).passed.map(o => o.name), at(p.id).price], ['deciding', ['BeFree'], ['Sawyer'], 75]);
+  d = apply(d, pass(d, [at(b.id)])); assert.equal(at(p.id).state, 'gap', 'with none left it’s a placeholder again');
+  d = apply(d, unpass(d, at(b.id))); d = apply(d, pass(d, [at(p.id)]));
+  assert.deepEqual([at(p.id).state, buildWorld(d).open.length, buildWorld(d).kits[0].lines.length, dueOffers(buildWorld(d), { force: true }).length], ['passed', 0, 0, 0]);
+  d = apply(d, have(d, [at(b.id)])); assert.deepEqual([at(p.id).state, at(p.id).chosen!.name], ['have', 'BeFree']);
 });
 
 test('a price drop is measured within one shop', () => {
@@ -102,7 +127,7 @@ test('backups from the first version still restore', () => {
   const id = crypto.randomUUID(), pid = crypto.randomUUID();
   const v1 = { format: 'keepsake', version: 1, exportedAt: daysAgo(1), projects: [{ id: pid, name: 'Tents', revision: 1, createdAt: daysAgo(9) }], items: [{ id, name: 'Tent', image: '', notes: '', projectId: pid, offers: [shop('Snowys', pt(400, 3))], revision: 2, createdAt: daysAgo(9) }] };
   const b = readBackup(JSON.stringify(v1));
-  assert.equal(b.items[0].projectId, pid); assert.deepEqual(b.kits, []); assert.equal(b.items[0].art, ''); assert.equal(b.projects[0].notes, '');
+  assert.equal(b.items[0].projectId, pid); assert.deepEqual(b.kits, []); assert.equal(b.items[0].art, ''); assert.equal(b.projects[0].notes, ''); assert.equal(b.items[0].passedWhy, ''); assert.equal(buildWorld(b).passed.length, 0);
   assert.throws(() => readBackup('{}'), /not a Keepsake backup/); assert.throws(() => readBackup(JSON.stringify({ ...v1, version: 3 })), /newer/);
   const kit = newKit({ name: 'K', lines: [id, crypto.randomUUID()] });
   assert.deepEqual(readBackup(JSON.stringify({ ...v1, version: 2, kits: [kit] })).kits[0].lines, [id], 'a missing thing is dropped from its kit');

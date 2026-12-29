@@ -90,6 +90,27 @@ const checks = {
     d = await read(page); assert.equal(d.projects.find(p => p.name === 'Water filter').chosenId ?? null, null); assert.equal(d.items.find(i => i.name.startsWith('Katadyn')).archivedAt, null);
   },
 
+  async 'decided against: kept, remembered, reconsidered'({ page, start }) {
+    await start(withKits());
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page); await sheet(page).getByLabel('Notes').fill('For Tassie');
+    await button(sheet(page), 'Decided against').click(); await settle(page); assert.match(await sheet(page).innerText(), /Decided against Jetboil MiniMo/);
+    await sheet(page).getByLabel('Why?').fill('Too heavy'); await page.keyboard.press('Enter'); await toast(page, 'Decided against Jetboil MiniMo. It’s out of Drive'); await settle(page);
+    let jet = (await read(page)).items.find(i => i.name.startsWith('Jetboil')); assert.ok(jet.passedAt); assert.equal(jet.passedWhy, 'Too heavy'); assert.equal(jet.notes, 'For Tassie'); assert.equal(await isOpen(page), false); assert.equal(await row(page, 'Jetboil').count(), 0);
+    // Coming across it again.
+    await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('https://www.snowys.com.au/c?utm_source=ad'); assert.match(await sheet(page).innerText(), /decided against it[\s\S]*Decided against today: Too heavy/);
+    await page.keyboard.press('Escape'); await settle(page);
+    await button(page, 'Search').click(); await settle(page); await sheet(page).getByLabel('Search everything').fill('heavy'); assert.equal(await sheet(page).locator('.rw').count(), 1); await page.keyboard.press('Escape'); /* clears the search */ await page.keyboard.press('Escape'); await settle(page);
+    await button(page, '1 thing you decided against').click(); await settle(page); await sheet(page).locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /You decided against this today/); assert.equal(await button(sheet(page), 'Got it').count(), 0);
+    await button(sheet(page), 'Consider it again').click(); await until(async () => await button(sheet(page), 'Got it').count() === 1, 'it can be chosen again'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page); await row(page, 'Jetboil').waitFor();
+    // An option goes back to its project, which then lists it apart.
+    await row(page, 'Camp mattress').locator('.op').click(); await settle(page); await sheet(page).locator('.opt .to', { hasText: 'Exped' }).click(); await settle(page); await button(sheet(page), 'Decided against').click(); await settle(page); await sheet(page).locator('.sf button').click(); await settle(page);
+    assert.match(await sheet(page).innerText(), /1 option[\s\S]*Decided against\s*Exped MegaMat/); assert.equal(await page.locator('.opt').count(), 1);
+    await button(sheet(page), 'Decided against all of them').click(); await settle(page); await sheet(page).locator('.sf button').click(); await settle(page); assert.equal(await row(page, 'Camp mattress').count(), 0); assert.ok((await read(page)).projects.find(p => p.name === 'Camp mattress').passedAt);
+    await button(page, 'Undo').click(); await row(page, 'Camp mattress').waitFor();
+    // Several at once.
+    await button(page, 'Select').click(); for (const n of ['Jetboil', 'Garmin']) await row(page, n).locator('.op').click(); await button(page, 'Next').click(); await settle(page); await button(sheet(page), 'Decided against these').click(); await settle(page); await sheet(page).locator('.sf button').click(); await toast(page, 'Decided against 2 things'); await settle(page); assert.equal(await page.locator('#bar.sel').count(), 0); await button(page, '3 things you decided against').waitFor();
+  },
+
   async 'the last missing thing completes a kit'({ page, start }) {
     await start(withKits());
     await button(page, 'Kits').click(); await settle(page); assert.equal(await h1(page), 'Hike is 1 thing short');

@@ -58,5 +58,6 @@ export function Finds() {
       <span className="so">{!selected && <button className="tb" style={{ marginRight: 18 }} onClick={() => select([])}>Select</button>}<select aria-label="Sort finds" value={sort} onChange={e => { const next = e.target.value as Sort; try { localStorage.setItem(PREFS, next); } catch { /* Optional. */ } glide(() => setSort(next)); }}>{SORTS.map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select><Icon name="down"/></span></div>
       {finds.map(t => <Row key={t.id} thing={t}/>)}</>}
     {!world.open.length && <div className="emp"><p style={{ paddingBottom: 18 }}>Share a page from Chrome or a shop’s app, paste a link, or just name something you need.</p><button className="new" onClick={() => open({ k: 'add' })}><Icon name="plus"/>Save something</button>{!total && <button className="tb" style={{ marginTop: 14 }} onClick={() => open({ k: 'settings' })}>Restore a backup</button>}</div>}
+    {world.passed.length > 0 && <button className="tb" style={{ marginTop: 20 }} onClick={() => open({ k: 'passed' })}>{count(world.passed.length, 'thing')} you decided against</button>}
   </>;
 }
