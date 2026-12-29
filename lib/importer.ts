@@ -1,7 +1,7 @@
 // Reads product details from a shop page. Browsers can't fetch other sites' pages
 // directly (CORS), so this goes through your own small relay (see worker/), then
 // parses the returned HTML here on the device.
-import { webUrl } from './model';
+import { webUrl } from './model.ts';
 
 export type ImportSettings = { endpoint: string; key: string };
 export type ImportedProduct = { name: string; image: string; price: number | null; currency: string; shop: string; url: string; warning: string };
@@ -20,29 +20,65 @@ export function saveImportSettings(value: ImportSettings | null) {
   localStorage.setItem(KEY, JSON.stringify({ endpoint: endpoint.toString(), key: value.key.trim() }));
 }
 
+/** "https://www.snowys.com.au/…" → "Snowys", unless the page gives its own name. */
+export function shopName(url: string, siteName = '') {
+  const given = siteName.trim();
+  if (given && given.length <= 32 && !/[|–—:]/.test(given)) return given;
+  return new URL(url).hostname.replace(/^www\d?\./, '').split('.')[0].replace(/^./, c => c.toUpperCase());
+}
+/** A product link's own address usually spells out its name: …/products/jetboil-minimo → "Jetboil minimo". */
+export function nameFromLink(url: string) {
+  const parts = new URL(url).pathname.split('/').map(p => { try { return decodeURIComponent(p); } catch { return p; } });
+  const slug = parts.filter(p => /[a-z]{3}/i.test(p) && /[-_]/.test(p)).pop() ?? '';
+  const words = slug.replace(/\.\w{2,5}$/, '').split(/[-_]+/).filter(w => w && !/^\d{5,}$/.test(w));
+  return words.join(' ').replace(/^./, c => c.toUpperCase()).slice(0, 200);
+}
+
+const list = (v: unknown): any[] => Array.isArray(v) ? v : v ? [v] : [];
+const amount = (v: unknown) => { const text = String(v ?? '').trim().replace(/,(?=\d{3}\b)/g, ''); return /^\d+(\.\d+)?$/.test(text) && Number(text) <= 1e9 ? Number(text) : null; };
+const isType = (v: any, type: string) => list(v?.['@type']).some(t => typeof t === 'string' && t.split('/').pop() === type);
+type Quote = { price: number; currency: string; ids: string };
+
+// A product's prices. Sizes and colours each come with their own.
+function quotes(product: any): Quote[] {
+  const own = list(product?.offers).flatMap(o => {
+    if (isType(o, 'AggregateOffer') && o.lowPrice !== undefined && String(o.lowPrice) !== String(o.highPrice ?? o.lowPrice)) return list(o.offers).length ? list(o.offers) : [{ ...o, price: null }];
+    return isType(o, 'AggregateOffer') ? [{ ...o, price: o.price ?? o.lowPrice }] : [o];
+  }).flatMap(o => {
+    const spec = list(o?.priceSpecification)[0], price = amount(o?.price ?? spec?.price);
+    return price === null ? [] : [{ price, currency: String(o.priceCurrency ?? spec?.priceCurrency ?? '').toUpperCase(), ids: [o.url, o.sku, o['@id'], product.sku].filter(Boolean).join(' ') }];
+  });
+  return [...own, ...list(product?.hasVariant).flatMap(quotes)];
+}
+
 export function extractProduct(nodes: unknown[], meta: Record<string, string>, title: string, url: string): ImportedProduct {
   const products: any[] = []; let seen = 0;
   function visit(v: any, depth = 0) {
     if (!v || typeof v !== 'object' || depth > 14 || ++seen > 10000) return;
     if (Array.isArray(v)) { v.forEach(x => visit(x, depth + 1)); return; }
-    const types = Array.isArray(v['@type']) ? v['@type'] : [v['@type']];
-    if (types.some((x: any) => typeof x === 'string' && /(^|\/)Product$/.test(x))) products.push(v);
+    if (isType(v, 'Product') || isType(v, 'ProductGroup')) products.push(v);
     for (const k of ['@graph', 'mainEntity', 'itemListElement', 'item']) if (v[k]) visit(v[k], depth + 1);
   }
   nodes.forEach(n => visit(n));
-  const p = products[0]; const offers = p?.offers; const o = Array.isArray(offers) ? offers[0] : offers;
-  const ambiguous = products.length > 1 || (Array.isArray(offers) && offers.length > 1) || (o?.['@type'] === 'AggregateOffer');
-  const numeric = o?.price ?? o?.priceSpecification?.price ?? meta['product:price:amount'] ?? meta['og:price:amount'];
-  const price = !ambiguous && numeric !== undefined && /^\d+(\.\d+)?$/.test(String(numeric).trim()) ? Number(numeric) : null;
-  const currency = String(o?.priceCurrency ?? o?.priceSpecification?.priceCurrency ?? meta['product:price:currency'] ?? meta['og:price:currency'] ?? '').toUpperCase();
-  const img = Array.isArray(p?.image) ? p.image[0] : p?.image; let image = typeof img === 'string' ? img : img?.url;
+  const page = new URL(url), ogTitle = (meta['og:title'] ?? '').toLowerCase();
+  const here = (p: any) => { try { return new URL(p.url ?? p['@id'], url).pathname === page.pathname; } catch { return false; } };
+  // Pages often list related products too: prefer the one this address or the page title belongs to.
+  const p = products.find(here) ?? products.find(p => p.name && ogTitle.includes(String(p.name).toLowerCase())) ?? products[0];
+  const sure = products.length < 2 || p !== products[0] || here(p) || (!!p?.name && ogTitle.includes(String(p.name).toLowerCase()));
+
+  const all = quotes(p), variant = page.searchParams.get('variant') ?? page.searchParams.get('sku');
+  const picked = variant ? all.filter(q => q.ids.includes(variant)) : [], pool = picked.length ? picked : all;
+  const same = pool.length > 0 && pool.every(q => q.price === pool[0].price), shown = amount(meta['product:price:amount'] ?? meta['og:price:amount']);
+  const price = sure && same ? pool[0].price : shown;
+  const currency = String((sure && pool[0]?.currency) || meta['product:price:currency'] || meta['og:price:currency'] || '').toUpperCase();
+
+  const img = list(p?.image)[0]; let image = typeof img === 'string' ? img : img?.url ?? img?.contentUrl;
   image = image ?? meta['og:image'] ?? '';
   try { image = image ? webUrl(new URL(image, url).toString()) : ''; } catch { image = ''; }
-  const name = String(p?.name ?? meta['og:title'] ?? meta['twitter:title'] ?? title ?? '').trim().slice(0, 200);
+  const name = String(p?.name ?? meta['og:title'] ?? meta['twitter:title'] ?? title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   return {
-    name, image, price: price !== null && Number.isFinite(price) && price <= 1e9 ? price : null,
-    currency: /^[A-Z]{3}$/.test(currency) ? currency : '', shop: new URL(url).hostname.replace(/^www\./, ''), url,
-    warning: ambiguous ? 'This page lists multiple products or variants. Enter the price for your chosen version.' : !name ? 'Product details were not found. Fill them in below.' : 'Review the product, variant and currency before saving.',
+    name, image, price, currency: /^[A-Z]{3}$/.test(currency) ? currency : '', shop: shopName(url, meta['og:site_name']), url,
+    warning: price === null ? 'No price found on the page, so add it below.' : !same || !sure ? 'This page lists several versions. Check the price is for yours.' : '',
   };
 }
 
@@ -59,9 +95,12 @@ export function parseProductPage(html: string, url: string) {
   return extractProduct(nodes, meta, page.querySelector('title')?.textContent ?? '', url);
 }
 
+/** The relay itself failed, so there's no point asking it about other shops. */
+export class RelayError extends Error {}
+
 export async function importProduct(raw: string): Promise<ImportedProduct> {
   const settings = importSettings();
-  if (!settings) throw new Error('Fill in the details from the shop page below. (Automatic import is off; you can set it up in Settings.)');
+  if (!settings) throw new RelayError('Automatic import is off. You can set it up in Settings.');
   const url = webUrl(raw);
   let res: Response;
   try {
@@ -69,9 +108,10 @@ export async function importProduct(raw: string): Promise<ImportedProduct> {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Keepsake-Key': settings.key },
       body: JSON.stringify({ url }), signal: AbortSignal.timeout(15000),
     });
-  } catch { throw new Error(navigator.onLine ? 'The import relay did not respond. You can still save the link and enter the details below.' : 'You’re offline. You can still save the link and enter the details below.'); }
-  if (res.status === 401) throw new Error('The import relay rejected the key in Settings. You can still enter the details below.');
-  if (!res.ok) throw new Error('This shop could not be read automatically. You can still save the link and enter the details below.');
+  } catch { throw new RelayError(navigator.onLine ? 'Your import relay didn’t respond. Check its address, and that its ALLOWED_ORIGIN is ' + location.origin + '.' : 'You’re offline.'); }
+  if (res.status === 401) throw new RelayError('Your import relay didn’t accept the key in Settings.');
+  if (res.status === 500) throw new RelayError('Your import relay isn’t set up yet. It needs a KEEPSAKE_KEY of 16 or more characters.');
+  if (!res.ok) throw new Error('This shop couldn’t be read automatically.');
   const finalUrl = (() => { try { return webUrl(res.headers.get('X-Final-Url') || url); } catch { return url; } })();
   return parseProductPage(await res.text(), finalUrl);
 }

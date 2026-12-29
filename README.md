@@ -1,11 +1,16 @@
 # Keepsake
 
-A private wishlist that runs entirely in your browser: save finds, compare shops and prices in AUD, group options into projects, and archive what you've bought. It installs as an Android app from Chrome and works offline.
+A private list of what you want and what you have, made for a phone. It installs as an Android app from Chrome and works offline.
+
+- **Finds** are things you're after: a specific product with shops and prices in AUD, or a **placeholder** like "water filter" for when you don't know which one yet.
+- **Projects** compare options for one thing. Add an option to a placeholder and it becomes a project; pick one and it's settled.
+- **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them.
+- **Owned** is everything you've ticked off, plus anything you add as already yours.
 
 **Where your data lives:** in this browser on this device (IndexedDB). There's no server and no account. That makes it free to host on GitHub Pages, but it also means:
 
 - nothing syncs between devices or people;
-- if Chrome's data for the site is cleared, your wishlist goes with it. Use **Backup & settings → Export backup** now and then, and keep the file somewhere safe such as Google Drive. The app reminds you after 30 days.
+- if Chrome's data for the site is cleared, your wishlist goes with it. Use **Settings → Back up now** now and then, and keep the file somewhere safe such as Google Drive. The app reminds you after 30 days.
 
 ## Put it online (GitHub Pages)
 
@@ -21,16 +26,16 @@ Open the site in Chrome, then use **⋮ → Add to Home screen → Install**. On
 - it opens full screen from its own icon, and works offline;
 - **Keepsake shows up in the Share menu.** Share a product page from Chrome or a shop's app to save it straight into your wishlist.
 
-## Move your existing wishlist
+## Move to another phone
 
-1. In your old Keepsake, choose **Export backup**. You get a `keepsake-….json` file.
-2. In the new Keepsake on your phone, open **Backup & settings → Restore from backup…** and choose that file.
+1. On the old phone, open **Settings** (top right of Finds) and choose **Back up now**. You get a `keepsake-….json` file.
+2. On the new one, open **Settings → Restore** and choose that file.
 
-Restoring checks the whole file first, then **replaces** everything on the device, so nothing is half-imported. Restore on the device you'll actually use: data restored on a laptop stays on the laptop. Don't commit backups to this repository: it's public.
+Backups from version 1 restore too. Restoring checks the whole file first, then **replaces** everything on the device, so nothing is half-imported. Don't commit backups to this repository: it's public.
 
-## Optional: fill in details automatically from a link
+## Automatic import
 
-Without this, pasting or sharing a link saves it with the shop name, and you type in the product name and price. With it, Keepsake reads the name, image and price from the shop page for you, as the original hosted version did.
+Optional. Without this, a pasted or shared link is saved with the shop's name and a product name guessed from the address, and you type the price. With it, Keepsake reads the name, photo and price from the shop's page, and reads the price again once a day when you open the app, so price drops turn up on their own.
 
 A browser can't read another website's pages itself, so this uses a tiny relay you run on Cloudflare's free plan. It takes about five minutes:
 
@@ -39,26 +44,35 @@ A browser can't read another website's pages itself, so this uses a tiny relay y
 3. In the Worker's **Settings → Variables and Secrets**, add:
    - `KEEPSAKE_KEY`, type **Secret**: a long random string. Generate one in a password manager.
    - `ALLOWED_ORIGIN`, type **Text**: `https://<your-username>.github.io`
-4. In Keepsake, open **Backup & settings**, enter the Worker's address (`https://keepsake-import.<your-subdomain>.workers.dev`) and the key, then choose **Save**.
+4. In Keepsake, open **Settings**, enter the Worker's address (`https://keepsake-import.<your-subdomain>.workers.dev`) and the key, then choose **Save**. It checks your saved links straight away.
 
-The key stays on your phone and in the Worker, never in this repository. Shops that block automated reads still need manual entry.
+The key stays on your phone and in the Worker, never in this repository. Some shops block automated reads, and their prices still need typing in. A price that comes back in another currency, or at less than a quarter or more than four times the last one, is treated as a misread and isn't recorded.
 
 ## Good to know
 
 - **github.io is one website for all your projects.** Every GitHub Pages project under your username shares the origin `https://<your-username>.github.io`, so they share browser storage. Clearing site data for one clears Keepsake too, and your other Pages projects could read Keepsake's data. If you'd like it separated, give Keepsake its own custom domain in **Settings → Pages**. Note that a new domain is a new origin with empty storage: export first, then restore there.
 - Exchange rates come from [Frankfurter](https://frankfurter.dev) and are cached for offline use. Each saved price keeps the rate used at the time.
-- Product images load from the shops' own servers, so they don't show while you're offline.
+- Product photos load from the shops' own servers, so they don't show while you're offline. A drawing stands in for them.
+
+## Drawings
+
+Anything without a photo gets a drawing picked from its name: "Jetboil" gets a stove, "Dry bag, 20 L" a dry bag. Change the picture or its colour from **⋯ → Picture**. They're all in [`lib/pictures.ts`](lib/pictures.ts), one line each: a colour, the words it answers to, and a 64 × 64 SVG where `@c` is the colour and `@d` a darker shade of it. Add a line and it's in the app.
 
 ## Develop
 
-Needs Node.js 22 or newer.
+Needs Node.js 22.18 or newer.
 
 ```sh
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # outputs dist/ (what Pages serves)
+npm run dev            # http://localhost:5173
+npm run build          # outputs dist/ (what Pages serves)
+npm test               # the logic: kits, prices, backups, reading shop pages
+npm run test:browser   # the built app in a phone-sized Chromium; needs Playwright
 ```
 
-Code layout: `app/page.tsx` is the main screen; `lib/store.ts` is on-device storage; `lib/importer.ts` parses shop pages; `service-worker.js` is the offline cache (the build adds the file list); `worker/` holds the optional relay.
+- `app/` has the screens, `app/sheets/` what slides up over them, and `app/state.tsx` ties them to storage.
+- `lib/store.ts` saves to the phone. `lib/things.ts` works out everything the screens show from what's saved. `lib/actions.ts` is what each tap changes.
+- `lib/importer.ts` reads shop pages and `lib/check.ts` re-checks prices, both through `worker/import-relay.js`.
+- `service-worker.js` is the offline cache; the build adds the file list.
 
-Third-party license notices are in `vendor/`.
+Fonts are [Gelasio](https://github.com/SorkinType/Gelasio) and [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), under the SIL Open Font License (`public/fonts/`).

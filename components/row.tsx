@@ -1,0 +1,69 @@
+import { useEffect, useRef, useState } from 'react';
+import { haptic, SHEET_AWAY, useApp } from '@/app/state';
+import { have, unhave } from '@/lib/actions';
+import { count } from '@/lib/format';
+import { aud } from '@/lib/pricing';
+import type { Thing } from '@/lib/things';
+import { Icon } from './icons';
+import { Tile } from './picture';
+
+/** One tap for "I've got this", everywhere. A project asks which one first. */
+export function useGot() {
+  const { act, open, sheets, close, world } = useApp();
+  return (thing: Thing) => {
+    if (thing.state === 'deciding') { open({ k: 'thing', id: thing.id, ask: true }); return; }
+    const on = thing.state !== 'have', done = new Set(world.kits.filter(k => k.complete).map(k => k.kit.id));
+    haptic(on ? [14, 40, 22] : 8);
+    if (sheets.length) close();
+    setTimeout(() => void act(d => on ? have(d, [thing]) : unhave(d, thing), after => {
+      const finished = after.kits.find(k => k.complete && !done.has(k.kit.id)), n = thing.kits.length;
+      return finished ? `${finished.kit.name} is complete` : !on ? 'Back on your list' : n > 1 ? `Got it. That fills a gap in ${n} kits` : n ? `Got it. ${thing.kits[0].name} is one closer` : 'Got it. Moved to Owned';
+    }), sheets.length ? SHEET_AWAY : 240);
+  };
+}
+
+export function Check({ thing }: { thing: Thing }) {
+  const got = useGot(), on = thing.state === 'have', [flip, setFlip] = useState(false), name = (thing.chosen ?? thing).name;
+  useEffect(() => setFlip(false), [on]);
+  useEffect(() => { if (!flip) return; const t = setTimeout(() => setFlip(false), 1500); return () => clearTimeout(t); }, [flip]);
+  return <button className={`ck ${flip ? 'pop' : ''}`} aria-pressed={on !== flip} aria-label={on ? `You have ${name}. Undo` : `Got ${name}`} disabled={flip}
+    onClick={() => { if (thing.state !== 'deciding') setFlip(true); got(thing); }}><i><Icon name="ok"/></i></button>;
+}
+
+/** Press and hold to start selecting. */
+export function useHold(run: () => void) {
+  const timer = useRef(0), held = useRef(false), stop = () => clearTimeout(timer.current);
+  return {
+    onPointerDown: () => { held.current = false; stop(); timer.current = window.setTimeout(() => { held.current = true; run(); }, 480); },
+    onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); if (!held.current) { stop(); held.current = true; run(); } },
+    onClickCapture: (e: React.MouseEvent) => { if (held.current) { e.stopPropagation(); held.current = false; } },
+  };
+}
+export function useSelect(id: string) {
+  const { selected, select } = useApp(), on = !!selected?.includes(id);
+  const toggle = () => { haptic(6); const next = on ? selected!.filter(x => x !== id) : [...selected ?? [], id]; select(next.length || !on ? next : null); };
+  const hold = useHold(() => { if (!selected) { haptic(18); select([id]); } });
+  return { selecting: !!selected, on, toggle, hold };
+}
+
+function about(t: Thing, inKit: boolean) {
+  const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
+  const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? '' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
+  const text = [what, where].filter(Boolean).join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; inKit?: boolean; plain?: boolean }) {
+  const { open, push, sheets } = useApp(), { selecting, on, toggle, hold } = useSelect(t.id), picking = selecting && !plain && !inKit;
+  const show = () => (sheets.length ? push : open)({ k: 'thing', id: t.chosen?.id ?? t.id });
+  const price = t.state === 'have' ? null : t.price;
+  return <div className="rw" data-g={t.id}>
+    <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
+      <Tile thing={t}/>
+      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b><span>{about(t, inKit)}</span></span>
+      {price != null && <span className="pr num">{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}{t.drop > 0 && <small>down {aud(t.drop)}</small>}</span>}
+    </button>
+    {picking ? <span className={`ck box ${on ? 'on' : ''}`} onClick={toggle}><i><Icon name="ok"/></i></span> : <Check thing={t}/>}
+  </div>;
+}

@@ -1,30 +1,31 @@
-// On-device storage for Keepsake. This replaces the old Node/SQLite API with the
-// same rules: validated records, revision checks (so two open tabs can't silently
-// overwrite each other), one product per primary shop URL, and atomic changes.
-import { itemSchema, projectSchema, webUrl, type Item, type Project } from './model';
+// On-device storage. Every change is a batch: it is checked, saved in one transaction
+// (all of it or none of it), and handed back with the batch that undoes it.
+// Revisions stop two open windows from silently overwriting each other.
+import { itemSchema, kitSchema, projectSchema, webUrl, type Data, type Item, type Kit, type Project } from './model.ts';
 
-type Stored<T> = T & { revision: number; createdAt: string };
-type Stores = { items: IDBObjectStore; projects: IDBObjectStore };
-export type Backup = { format: 'keepsake'; version: 1; exportedAt: string; projects: Stored<Project>[]; items: Stored<Item>[] };
+type Kind = keyof Data;
+type Row = Item | Project | Kit;
+export type Batch = Partial<Data> & { remove?: { kind: Kind; id: string; revision: number }[] };
+export type Backup = Data & { format: 'keepsake'; version: 2; exportedAt: string };
 
-const DB_NAME = 'keepsake-wishlist';
-const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('keepsake-changes') : null;
+const DB_NAME = 'keepsake-wishlist', KINDS: Kind[] = ['items', 'projects', 'kits'];
+const schemas = { items: itemSchema, projects: projectSchema, kits: kitSchema };
+const channel = typeof BroadcastChannel === 'undefined' || typeof document === 'undefined' ? null : new BroadcastChannel('keepsake-changes');
 let opening: Promise<IDBDatabase> | undefined;
 
 function open() {
   return opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('items', { keyPath: 'id' });
-      request.result.createObjectStore('projects', { keyPath: 'id' });
-    };
+    // Version 2 added kits. Items and projects saved by version 1 stay exactly as they
+    // are; fields they don't have yet are filled in as they are read.
+    const request = indexedDB.open(DB_NAME, 2);
+    request.onupgradeneeded = () => { for (const kind of KINDS) if (!request.result.objectStoreNames.contains(kind)) request.result.createObjectStore(kind, { keyPath: 'id' }); };
     request.onsuccess = () => {
       const db = request.result;
       db.onversionchange = () => { db.close(); opening = undefined; };
       resolve(db);
     };
     request.onerror = () => { opening = undefined; reject(request.error); };
-    request.onblocked = () => reject(new Error('Close other Keepsake tabs, then reload.'));
+    request.onblocked = () => { opening = undefined; reject(new UserError('Close Keepsake’s other windows, then open it again.')); };
   });
 }
 
@@ -33,19 +34,20 @@ const ask = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
   request.onerror = () => reject(request.error);
 });
 
-// Runs fn in one transaction. Only await IndexedDB requests inside fn, or the
-// transaction commits early. Any thrown error rolls back every change.
+type Stores = Record<Kind, IDBObjectStore>;
+// Only await IndexedDB requests inside fn, or the transaction commits early.
+// Any thrown error rolls back every change.
 async function transaction<T>(mode: IDBTransactionMode, fn: (s: Stores) => Promise<T>): Promise<T> {
   let db: IDBDatabase;
   try { db = await open(); } catch (e) { throw friendly(e); }
-  const tx = db.transaction(['items', 'projects'], mode);
+  const tx = db.transaction(KINDS, mode);
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? new Error('Change cancelled.'));
   });
   try {
-    const result = await fn({ items: tx.objectStore('items'), projects: tx.objectStore('projects') });
+    const result = await fn({ items: tx.objectStore('items'), projects: tx.objectStore('projects'), kits: tx.objectStore('kits') });
     await done;
     if (mode === 'readwrite') channel?.postMessage('changed');
     return result;
@@ -59,17 +61,13 @@ async function transaction<T>(mode: IDBTransactionMode, fn: (s: Stores) => Promi
 class UserError extends Error {}
 function friendly(e: unknown) {
   if (e instanceof UserError) return e;
-  const name = (e as DOMException)?.name;
   console.error('Keepsake storage', e);
-  if (name === 'QuotaExceededError') return new Error('This device is out of storage space for Keepsake. Free up space, then try again.');
-  return new Error('Could not use this device’s storage. Your entries are still here; please try again.');
+  if ((e as DOMException)?.name === 'QuotaExceededError') return new Error('This phone is out of storage space for Keepsake. Free up space, then try again.');
+  return new Error('Could not use this phone’s storage. Your entries are still here; please try again.');
 }
 const fail = (message: string): never => { throw new UserError(message); };
 
-const primaryUrl = (item: { offers: { url: string }[] }) => item.offers.find(o => o.url)?.url ?? null;
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-
-/** Tell this tab when another tab or the installed app changes the wishlist. */
+/** Tell this window when another one changes something. */
 export function onExternalChange(listener: () => void) {
   if (!channel) return () => {};
   const handler = () => listener();
@@ -77,128 +75,110 @@ export function onExternalChange(listener: () => void) {
   return () => channel.removeEventListener('message', handler);
 }
 
-export async function loadAll() {
-  return transaction('readonly', async s => {
-    const items = await ask(s.items.getAll()) as Stored<Item>[];
-    const projects = await ask(s.projects.getAll()) as Stored<Project>[];
-    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    projects.sort(byName);
-    return { items: items.map(i => ({ ...i, tags: i.tags ?? [], projectId: i.projectId ?? null, pinned: i.pinned ?? false })) as Item[], projects: projects as Project[] };
-  });
+// Records from version 1 lack the newer fields.
+const filled = {
+  items: (i: Item): Item => ({ ...i, tags: i.tags ?? [], projectId: i.projectId ?? null, pinned: i.pinned ?? false, art: i.art ?? '', tint: i.tint ?? '' }),
+  projects: (p: Project): Project => ({ ...p, notes: p.notes ?? '', tags: p.tags ?? [], pinned: p.pinned ?? false, art: p.art ?? '', tint: p.tint ?? '' }),
+  kits: (k: Kit): Kit => k,
+};
+const newestFirst = (a: Row, b: Row) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
+async function readAll(s: Stores): Promise<Data> {
+  const items = await ask(s.items.getAll()) as Item[], projects = await ask(s.projects.getAll()) as Project[], kits = await ask(s.kits.getAll()) as Kit[];
+  return { items: items.map(filled.items).sort(newestFirst), projects: projects.map(filled.projects).sort(newestFirst), kits: kits.map(filled.kits).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) };
 }
+export const loadAll = () => transaction('readonly', readAll);
 
-export async function saveItem(input: unknown, revision?: number): Promise<Item> {
-  const parsed = itemSchema.safeParse(input);
-  if (!parsed.success) fail(parsed.error.issues[0].message);
-  const item = parsed.data!;
-  item.offers = item.offers.map(o => ({ ...o, url: o.url ? webUrl(o.url) : '' }));
-  const primary = primaryUrl(item);
+const primaryUrl = (item: { offers: { url: string }[] }) => item.offers.find(o => o.url)?.url ?? null;
+
+/** Saves a batch and returns everything as it now stands, plus the batch that puts it back. */
+export async function commit(batch: Batch): Promise<{ data: Data; undo: Batch }> {
+  const puts: { kind: Kind; row: Row }[] = [];
+  for (const kind of KINDS) for (const raw of batch[kind] ?? []) {
+    const parsed = schemas[kind].safeParse(raw);
+    if (!parsed.success) fail(parsed.error.issues[0].message);
+    const row = { ...parsed.data!, revision: raw.revision, createdAt: raw.createdAt } as Row;
+    if (kind === 'items') (row as Item).offers = (row as Item).offers.map(o => ({ ...o, url: o.url ? webUrl(o.url) : '' }));
+    puts.push({ kind, row });
+  }
   return transaction('readwrite', async s => {
-    const existing = await ask(s.items.get(item.id)) as Stored<Item> | undefined;
-    if (!revision && existing) return existing; // Repeated create: keep the saved copy.
-    if (revision && (!existing || existing.revision !== revision)) fail('This product changed in another tab. Close the editor and reload before trying again.');
-    if (item.projectId && !await ask(s.projects.get(item.projectId))) fail('That project no longer exists. Reload and choose another project.');
-    if (primary) {
-      const all = await ask(s.items.getAll()) as Stored<Item>[];
-      if (all.some(other => other.id !== item.id && primaryUrl(other) === primary)) fail('This product URL is already in your wishlist. Open the saved product to update it.');
+    const start = await readAll(s);
+    const now = { items: new Map(start.items.map(r => [r.id, r])), projects: new Map(start.projects.map(r => [r.id, r])), kits: new Map(start.kits.map(r => [r.id, r])) } as Record<Kind, Map<string, Row>>;
+    const before = new Map<string, { kind: Kind; row?: Row }>();
+    const write = (kind: Kind, id: string, row?: Row) => {
+      const old = now[kind].get(id);
+      if (!before.has(id)) before.set(id, { kind, row: old });
+      if (row) now[kind].set(id, { ...row, revision: (old?.revision ?? 0) + 1 }); else now[kind].delete(id);
+    };
+    const check = (kind: Kind, id: string, revision: number) => {
+      if ((now[kind].get(id)?.revision ?? 0) !== revision) fail('That changed in another window. Try again.');
+    };
+    for (const { kind, row } of puts) check(kind, row.id, row.revision);
+    for (const { kind, id, revision } of batch.remove ?? []) check(kind, id, revision);
+    for (const { kind, row } of puts) write(kind, row.id, row);
+    for (const { kind, id } of batch.remove ?? []) {
+      write(kind, id);
+      if (kind === 'kits') continue;
+      for (const kit of [...now.kits.values()] as Kit[]) if (kit.lines.includes(id)) write('kits', kit.id, { ...kit, lines: kit.lines.filter(l => l !== id) });
+      // A removed project's options are kept as finds of their own.
+      if (kind === 'projects') { for (const item of [...now.items.values()] as Item[]) if (item.projectId === id) write('items', item.id, { ...item, projectId: null }); }
+      else for (const project of [...now.projects.values()] as Project[]) if (project.chosenId === id) write('projects', project.id, { ...project, chosenId: null });
     }
-    const saved: Stored<Item> = { ...item, revision: (revision ?? 0) + 1, createdAt: existing?.createdAt ?? new Date().toISOString() };
-    await ask(s.items.put(saved));
-    return saved;
-  });
-}
-
-export async function deleteItem(id: string, revision: number) {
-  await transaction('readwrite', async s => {
-    const existing = await ask(s.items.get(id)) as Stored<Item> | undefined;
-    if (!existing || existing.revision !== revision) fail('This item has changed. Reload before removing it.');
-    await ask(s.items.delete(id));
-  });
-}
-
-export async function moveItems(selection: { id: string; revision?: number }[], projectId: string | null): Promise<Item[]> {
-  if (!selection.length || selection.length > 200 || new Set(selection.map(i => i.id)).size !== selection.length) fail('Select between 1 and 200 products to move.');
-  return transaction('readwrite', async s => {
-    if (projectId && !await ask(s.projects.get(projectId))) fail('That project no longer exists. Reload and choose another project.');
-    const moved: Stored<Item>[] = [];
-    for (const { id, revision } of selection) {
-      const existing = await ask(s.items.get(id)) as Stored<Item> | undefined;
-      if (!existing || existing.revision !== revision) fail('A selected product or project changed. Nothing was moved. Reload and try again.');
-      moved.push({ ...existing!, projectId, revision: existing!.revision + 1 });
+    const items = [...now.items.values()] as Item[];
+    for (const { kind, row } of puts) {
+      if (kind === 'items') {
+        const item = row as Item, primary = primaryUrl(item);
+        if (item.projectId && !now.projects.has(item.projectId)) fail('That project no longer exists.');
+        if (primary && items.some(other => other.id !== item.id && primaryUrl(other) === primary)) fail('That link is already saved. Search for it to update it.');
+      }
+      if (kind === 'kits' && (row as Kit).lines.some(id => !now.items.has(id) && !now.projects.has(id))) fail('Something in that kit no longer exists. Try again.');
     }
-    for (const item of moved) await ask(s.items.put(item));
-    return moved;
-  });
-}
-
-export async function saveProject(input: unknown, revision?: number): Promise<Project> {
-  const parsed = projectSchema.safeParse(input);
-  if (!parsed.success) fail(parsed.error.issues[0].message);
-  const project = parsed.data!;
-  return transaction('readwrite', async s => {
-    const existing = await ask(s.projects.get(project.id)) as Stored<Project> | undefined;
-    if (!revision && existing) return existing;
-    if (revision && (!existing || existing.revision !== revision)) fail('This project changed. Reload and try again.');
-    const saved: Stored<Project> = { ...project, revision: (revision ?? 0) + 1, createdAt: existing?.createdAt ?? new Date().toISOString() };
-    await ask(s.projects.put(saved));
-    return saved;
-  });
-}
-
-/** Removes a project. Its products are kept and move to Saved for later. */
-export async function deleteProject(id: string, revision: number) {
-  await transaction('readwrite', async s => {
-    const existing = await ask(s.projects.get(id)) as Stored<Project> | undefined;
-    if (!existing || existing.revision !== revision) fail('This project changed. Reload before removing it.');
-    const items = await ask(s.items.getAll()) as Stored<Item>[];
-    for (const item of items) if (item.projectId === id) await ask(s.items.put({ ...item, projectId: null, revision: item.revision + 1 }));
-    await ask(s.projects.delete(id));
+    const undo: Batch = { items: [], projects: [], kits: [], remove: [] };
+    for (const [id, { kind, row: old }] of before) {
+      const row = now[kind].get(id);
+      if (row) await ask(s[kind].put(row)); else await ask(s[kind].delete(id));
+      if (old) (undo[kind] as Row[]).push({ ...old, revision: row?.revision ?? 0 }); else if (row) undo.remove!.push({ kind, id, revision: row.revision });
+    }
+    return { data: await readAll(s), undo };
   });
 }
 
 export async function exportBackup(): Promise<Backup> {
-  const { items, projects } = await loadAll();
-  return { format: 'keepsake', version: 1, exportedAt: new Date().toISOString(), projects: projects as Stored<Project>[], items: items as Stored<Item>[] };
+  return { format: 'keepsake', version: 2, exportedAt: new Date().toISOString(), ...await loadAll() };
 }
 
-/** Checks a Keepsake v1 backup without saving anything. */
-export function readBackup(text: string) {
+/** Checks a backup from this or the first version of Keepsake without saving anything. */
+export function readBackup(text: string): Data & { exportedAt: string } {
   let data: any;
   try { data = JSON.parse(text); } catch { fail('That file is not a Keepsake backup (it isn’t valid JSON).'); }
-  if (data?.format !== 'keepsake' || data.version !== 1 || !Array.isArray(data.items) || !Array.isArray(data.projects)) fail('Expected a Keepsake v1 JSON backup.');
-  const fallback = typeof data.exportedAt === 'string' && !isNaN(Date.parse(data.exportedAt)) ? data.exportedAt : new Date().toISOString();
-  const revision = (r: any) => Number.isSafeInteger(r?.revision) && r.revision > 0 ? r.revision : 1;
-  const created = (r: any) => typeof r?.createdAt === 'string' && !isNaN(Date.parse(r.createdAt)) ? new Date(r.createdAt).toISOString() : fallback;
-  const projects: Stored<Project>[] = [], items: Stored<Item>[] = [], ids = new Set<string>(), urls = new Set<string>();
-  for (const raw of data.projects) {
-    const p = projectSchema.safeParse(raw);
-    if (!p.success) fail(`A project in the backup is invalid: ${p.error.issues[0].message}`);
-    if (ids.has(p.data!.id)) fail('The backup lists the same project twice.');
-    ids.add(p.data!.id);
-    projects.push({ ...p.data!, revision: revision(raw), createdAt: created(raw) });
-  }
-  const itemIds = new Set<string>();
-  for (const raw of data.items) {
-    const i = itemSchema.safeParse(raw);
-    if (!i.success) fail(`“${String(raw?.name ?? 'A product').slice(0, 60)}” in the backup is invalid: ${i.error.issues[0].message}`);
-    const item = i.data!;
-    item.offers = item.offers.map(o => ({ ...o, url: o.url ? webUrl(o.url) : '' }));
-    if (item.projectId && !ids.has(item.projectId)) fail(`Missing project for ${item.name}.`);
-    if (itemIds.has(item.id)) fail('The backup lists the same product twice.');
-    const primary = primaryUrl(item);
+  if (data?.format !== 'keepsake' || !Array.isArray(data.items) || !Array.isArray(data.projects)) fail('That file is not a Keepsake backup.');
+  if (![1, 2].includes(data.version)) fail('That backup is from a newer Keepsake. Update the app, then try again.');
+  const exportedAt: string = typeof data.exportedAt === 'string' && !isNaN(Date.parse(data.exportedAt)) ? data.exportedAt : new Date().toISOString();
+  const ids = new Set<string>(), urls = new Set<string>();
+  const read = <T extends Row>(kind: Kind, label: string, rows: any[]) => rows.map(raw => {
+    const parsed = schemas[kind].safeParse(raw);
+    if (!parsed.success) fail(`“${String(raw?.name ?? label).slice(0, 60)}” in the backup is invalid: ${parsed.error.issues[0].message}`);
+    const row = { ...parsed.data!, revision: Number.isSafeInteger(raw.revision) && raw.revision > 0 ? raw.revision : 1, createdAt: typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt)) ? new Date(raw.createdAt).toISOString() : exportedAt } as T;
+    if (ids.has(row.id)) fail(`The backup lists “${row.name}” twice.`);
+    ids.add(row.id);
+    return row;
+  });
+  const projects = read<Project>('projects', 'A project', data.projects), projectIds = new Set(projects.map(p => p.id));
+  const items = read<Item>('items', 'A product', data.items).map(item => {
+    if (item.projectId && !projectIds.has(item.projectId)) fail(`Missing project for ${item.name}.`);
+    const offers = item.offers.map(o => ({ ...o, url: o.url ? webUrl(o.url) : '' })), primary = primaryUrl({ offers });
     if (primary && urls.has(primary)) fail(`Two products in the backup share the link ${primary}.`);
-    itemIds.add(item.id); if (primary) urls.add(primary);
-    items.push({ ...item, revision: revision(raw), createdAt: created(raw) });
-  }
-  return { exportedAt: fallback as string, projects, items };
+    if (primary) urls.add(primary);
+    return { ...item, offers };
+  });
+  const things = new Set(ids), kits = read<Kit>('kits', 'A kit', data.version === 2 && Array.isArray(data.kits) ? data.kits : []).map(kit => ({ ...kit, lines: kit.lines.filter(id => things.has(id)) }));
+  return { exportedAt, items, projects, kits };
 }
 
 /** Replaces everything on this device with a checked backup, all or nothing. */
-export async function restoreBackup(backup: ReturnType<typeof readBackup>) {
-  await transaction('readwrite', async s => {
-    await ask(s.items.clear());
-    await ask(s.projects.clear());
-    for (const p of backup.projects) await ask(s.projects.put(p));
-    for (const i of backup.items) await ask(s.items.put(i));
-  });
-}
+export const restoreBackup = (backup: Data) => transaction('readwrite', async s => {
+  for (const kind of KINDS) {
+    await ask(s[kind].clear());
+    for (const row of backup[kind]) await ask(s[kind].put(row));
+  }
+  return readAll(s);
+});

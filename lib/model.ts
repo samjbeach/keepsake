@@ -1,19 +1,50 @@
 import { z } from 'zod';
+
 export function webUrl(raw: string) {
- const u = new URL(raw); const h = u.hostname.toLowerCase();
- if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || (u.port && !['80','443'].includes(u.port)) || !h.includes('.') || h.includes(':') || /^\d+(\.\d+)*$/.test(h) || /(^|\.)(localhost|local|internal|test|invalid|example|lan|home|arpa)$/.test(h) || h.endsWith('.nip.io') || h.endsWith('.sslip.io')) throw new Error('Use a public product URL starting with https://.');
- u.hash=''; for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/.test(k)) u.searchParams.delete(k);
- return u.toString();
+  const u = new URL(raw), h = u.hostname.toLowerCase();
+  if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || (u.port && !['80', '443'].includes(u.port)) || !h.includes('.') || h.includes(':') || /^\d+(\.\d+)*$/.test(h) || /(^|\.)(localhost|local|internal|test|invalid|example|lan|home|arpa)$/.test(h) || h.endsWith('.nip.io') || h.endsWith('.sslip.io')) throw new Error('Use a public product URL starting with https://.');
+  u.hash = '';
+  for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/.test(k)) u.searchParams.delete(k);
+  return u.toString();
 }
-const url = z.string().max(2048).refine(v=>{try {return !v || !!webUrl(v)} catch {return false}}, 'Enter a valid public website URL.');
-export const pointSchema=z.object({id:z.string().uuid(),price:z.number().finite().nonnegative().max(1e9),currency:z.string().regex(/^[A-Z]{3}$/),shipping:z.number().finite().nonnegative().max(1e9).default(0),audRate:z.number().finite().positive().max(1e9).optional(),rateDate:z.string().max(32).optional(),at:z.string().datetime(),source:z.enum(['manual','import'])});
-export const offerSchema=z.object({id:z.string().uuid(),shop:z.string().trim().min(1).max(120),url,history:z.array(pointSchema).max(2000)});
-const tagsSchema=z.array(z.string().trim().min(1).max(32, 'Keep each tag to 32 characters or fewer.')).max(12, 'Use up to 12 tags per product.').default([]).transform(tags=>[...new Set(tags.map(t=>t.toLowerCase().replace(/\s+/g,' ')))]);
-export const itemSchema=z.object({id:z.string().uuid(),name:z.string().trim().min(1).max(200),image:url,notes:z.string().max(4000),tags:tagsSchema,projectId:z.string().uuid().nullable().default(null),archivedAt:z.string().datetime().nullish(),pinned:z.boolean().default(false),offers:z.array(offerSchema).max(40)}).superRefine((v,ctx)=>{const ids=v.offers.map(o=>o.id);const urls=v.offers.filter(o=>o.url).map(o=>webUrl(o.url)); if(new Set(ids).size!==ids.length || new Set(urls).size!==urls.length)ctx.addIssue({code:'custom',message:'This shop URL is already saved for this product.'});});
-export const projectSchema=z.object({id:z.string().uuid(),name:z.string().trim().min(1,'Give your project a name.').max(80,'Keep project names to 80 characters.')});
-export type Project=z.infer<typeof projectSchema>&{revision:number};
-export type Point=z.infer<typeof pointSchema>;
-export type Offer=z.infer<typeof offerSchema>;
-export type Item=z.infer<typeof itemSchema>&{revision:number};
-export const latest=(o:Offer)=>o.history[o.history.length-1];
-export function money(p:number,c:string){return new Intl.NumberFormat('en-AU',{style:'currency',currency:c,currencyDisplay:'code'}).format(p)}
+const url = z.string().max(2048).refine(v => { try { return !v || !!webUrl(v); } catch { return false; } }, 'Enter a valid public website URL.');
+const id = z.string().uuid(), when = z.string().datetime();
+const tags = z.array(z.string().trim().min(1).max(32, 'Keep each tag to 32 characters or fewer.')).max(12, 'Use up to 12 tags.').default([]).transform(list => [...new Set(list.map(t => t.toLowerCase().replace(/\s+/g, ' ')))]);
+/** '' picks a drawing from the name, 'photo' insists on the shop photo, 'words' shows the name, anything else is a drawing's id. */
+const art = z.string().max(40).default(''), tint = z.string().regex(/^(#[0-9a-f]{6})?$/).default('');
+
+export const pointSchema = z.object({ id, price: z.number().finite().nonnegative().max(1e9), currency: z.string().regex(/^[A-Z]{3}$/), shipping: z.number().finite().nonnegative().max(1e9).default(0), audRate: z.number().finite().positive().max(1e9).optional(), rateDate: z.string().max(32).optional(), at: when, source: z.enum(['manual', 'import']) });
+export const offerSchema = z.object({ id, shop: z.string().trim().min(1, 'Add the shop’s name.').max(120), url, history: z.array(pointSchema).max(2000), /** Last time the shop's page was read, whether or not the price had moved. */ checkedAt: when.optional() });
+
+/** One specific product. It is owned once archivedAt is set. */
+export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(200), image: url, notes: z.string().max(4000), tags, projectId: id.nullable().default(null), archivedAt: when.nullish(), pinned: z.boolean().default(false), art, tint, offers: z.array(offerSchema).max(40) }).superRefine((v, ctx) => {
+  const ids = v.offers.map(o => o.id), urls = v.offers.filter(o => o.url).map(o => webUrl(o.url));
+  if (new Set(ids).size !== ids.length || new Set(urls).size !== urls.length) ctx.addIssue({ code: 'custom', message: 'This shop link is already saved for this product.' });
+});
+
+/**
+ * Something described by name rather than by product: "water filter".
+ * With no options it is a placeholder. With options (items whose projectId points here)
+ * it is a project being decided. It counts as owned once an option is chosen, or once
+ * haveAt is set because you simply have one.
+ */
+export const projectSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(80, 'Keep the name to 80 characters.'), notes: z.string().max(4000).default(''), tags, pinned: z.boolean().default(false), haveAt: when.nullish(), chosenId: id.nullish(), art, tint });
+
+/** A tray of things that go together. Lines are ids of items or projects, and one thing can be in many kits. */
+export const kitSchema = z.object({ id, name: z.string().trim().min(1, 'Give the kit a name.').max(80, 'Keep the name to 80 characters.'), ground: z.number().int().min(0).max(3).default(0), lines: z.array(id).max(500, 'A kit can hold up to 500 things.').transform(l => [...new Set(l)]) });
+
+type Saved = { revision: number; createdAt: string };
+export type Point = z.infer<typeof pointSchema>;
+export type Offer = z.infer<typeof offerSchema>;
+export type Item = z.infer<typeof itemSchema> & Saved;
+export type Project = z.infer<typeof projectSchema> & Saved;
+export type Kit = z.infer<typeof kitSchema> & Saved;
+export type Data = { items: Item[]; projects: Project[]; kits: Kit[] };
+
+const fresh = (): Saved & { id: string } => ({ id: crypto.randomUUID(), revision: 0, createdAt: new Date().toISOString() });
+export const newItem = (o: Partial<Item> & { name: string }): Item => ({ ...fresh(), image: '', notes: '', tags: [], projectId: null, archivedAt: null, pinned: false, art: '', tint: '', offers: [], ...o });
+export const newProject = (o: Partial<Project> & { name: string }): Project => ({ ...fresh(), notes: '', tags: [], pinned: false, haveAt: null, chosenId: null, art: '', tint: '', ...o });
+export const newKit = (o: Partial<Kit> & { name: string }): Kit => ({ ...fresh(), ground: 0, lines: [], ...o });
+
+export const latest = (o: Offer): Point | undefined => o.history[o.history.length - 1];
+export const parseTags = (value: string) => [...new Set(value.split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean))];

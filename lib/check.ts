@@ -1,0 +1,60 @@
+// Re-reads shop pages through your relay, so a price drop turns up without you
+// looking for it. Runs at most once a day, and only for things you still want.
+import { latest, type Data, type Item, type Point } from './model.ts';
+import type { Rates } from './pricing.ts';
+import type { World } from './things.ts';
+
+const DUE = 20 * 36e5, AT_ONCE = 3, MOST = 60, KEY = 'keepsake.priceCheck';
+export type Due = { item: string; offer: string; url: string };
+export type Reading = Due & { price: number | null; currency: string };
+export type Summary = { at: string; read: number; missed: number; problem?: string };
+
+export function lastCheck(): Summary | null { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } }
+export function rememberCheck(summary: Summary) { try { localStorage.setItem(KEY, JSON.stringify(summary)); } catch { /* Only for display. */ } }
+
+/** Shop links worth reading again, longest unread first. With force, everything. */
+export function dueOffers(world: World, { force = false, only = '', now = Date.now() } = {}): Due[] {
+  return [...world.things.values()].filter(t => t.item && t.state === 'want' && !(t.of && world.things.get(t.of.id)?.state === 'have') && (!only || t.id === only))
+    .flatMap(t => t.item!.offers.filter(o => o.url).map(o => ({ item: t.id, offer: o.id, url: o.url, at: o.checkedAt ?? latest(o)?.at ?? '' })))
+    .filter(o => force || !o.at || now - Date.parse(o.at) > DUE)
+    .sort((a, b) => a.at.localeCompare(b.at)).slice(0, MOST).map(({ item, offer, url }) => ({ item, offer, url }));
+}
+
+/** Reads a few pages at a time. Stops early if stop(error) says the relay itself is the problem. */
+export async function readPrices(due: Due[], read: (url: string) => Promise<{ price: number | null; currency: string }>, stop: (e: unknown) => boolean) {
+  const readings: Reading[] = [], queue = [...due]; let problem: Error | undefined;
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let next; !problem && (next = queue.shift());) {
+      try { const { price, currency } = await read(next.url); readings.push({ ...next, price, currency }); }
+      catch (e) { if (stop(e)) problem = e as Error; else readings.push({ ...next, price: null, currency: '' }); }
+    }
+  }));
+  return { readings, problem };
+}
+
+/**
+ * The products to save after a check. A price is only recorded when it moved. One in
+ * another currency, or wildly different from before, is probably a different size or a
+ * misread page, so it is left for you to check.
+ */
+export function applyReadings(data: Data, readings: Reading[], rates: Rates, at = new Date().toISOString()) {
+  const items: Item[] = []; let read = 0, missed = 0;
+  for (const item of data.items) {
+    const mine = readings.filter(r => r.item === item.id);
+    if (!mine.length) continue;
+    let changed = false;
+    const offers = item.offers.map(offer => {
+      const reading = mine.find(r => r.offer === offer.id && r.url === offer.url), last = latest(offer);
+      if (!reading) return offer;
+      const { price, currency } = reading, odd = price === null || !currency || (last && (last.currency !== currency || (last.price > 0 && (price < last.price / 4 || price > last.price * 4))));
+      const audRate = currency === 'AUD' ? 1 : rates[currency]?.rate ?? last?.audRate;
+      if (odd || !audRate) { missed++; return offer; }
+      read++; changed = true;
+      if (last && last.price === price) return { ...offer, checkedAt: at };
+      const point: Point = { id: crypto.randomUUID(), price: price!, currency, shipping: last?.shipping ?? 0, audRate, rateDate: rates[currency]?.date, at, source: 'import' };
+      return { ...offer, checkedAt: at, history: [...offer.history, point] };
+    });
+    if (changed) items.push({ ...item, offers });
+  }
+  return { items, read, missed };
+}

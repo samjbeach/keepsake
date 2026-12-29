@@ -1,0 +1,115 @@
+// Everything the screens show is worked out here from what is saved: what you have,
+// what you're deciding, what has dropped in price, and how close each kit is.
+import { latest, type Data, type Item, type Kit, type Offer, type Project } from './model.ts';
+import { TINTS, matchPicture, picture } from './pictures.ts';
+import { pointAud, type Rates } from './pricing.ts';
+
+/** have: yours. want: a product to buy. deciding: a project with options. gap: a placeholder. */
+export type State = 'have' | 'want' | 'deciding' | 'gap';
+export type Step = { at: string; total: number };
+export type Best = { offer: Offer; total: number; estimated: boolean };
+export type Thing = {
+  id: string; name: string; state: State; tags: string[]; notes: string; pinned: boolean; createdAt: string;
+  /** The record behind it: exactly one of these is set. */
+  item?: Item; project?: Project;
+  /** For a product being compared, the project it belongs to. */
+  of?: Project;
+  /** For a project: its options, cheapest first, and the one you got. */
+  options: Thing[]; chosen?: Thing;
+  best?: Best; price: number | null; prices: number[]; unpriced: boolean;
+  drop: number; since: string; steps: Step[];
+  kits: Kit[];
+  /** art is the choice you made, if any; picture is the drawing that goes with it or with the name. */
+  art: string; picture: string; tint: string; image: string;
+};
+export type KitView = { kit: Kit; lines: Thing[]; missing: Thing[]; ready: number; complete: boolean; cost: number; unpriced: number };
+export type World = {
+  things: Map<string, Thing>; kits: KitView[];
+  /** What the Finds list shows: everything not yet yours, with options folded into their projects. */
+  open: Thing[]; owned: Thing[]; drops: Thing[];
+};
+
+const drawing = (row: { art: string; name: string }) => picture(row.art) ? row.art : matchPicture(row.name);
+const SHADES = [TINTS[6], TINTS[3], TINTS[2], TINTS[0], TINTS[7]];
+const WINDOW = 120 * 864e5; // A price drop stops being news after four months.
+const total = (offer: Offer, rates: Rates, at?: string) => {
+  const point = at ? offer.history.filter(p => p.at <= at).at(-1) : latest(offer);
+  return point ? pointAud(point, rates) : null;
+};
+
+export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): World {
+  const things = new Map<string, Thing>(), projects = new Map(data.projects.map(p => [p.id, p])), open: Thing[] = [], owned: Thing[] = [];
+  const inKits = (...ids: (string | undefined)[]) => data.kits.filter(k => ids.some(id => id && k.lines.includes(id)));
+
+  for (const item of data.items) {
+    const of = item.projectId ? projects.get(item.projectId) : undefined;
+    const priced = item.offers.flatMap(offer => { const t = total(offer, rates); return t ? [{ offer, total: t.total, estimated: t.estimated }] : []; }).sort((a, b) => a.total - b.total);
+    const best = priced[0], steps: Step[] = [];
+    for (const at of [...new Set(item.offers.flatMap(o => o.history.map(p => p.at)))].sort()) {
+      const totals = item.offers.flatMap(o => { const t = total(o, rates, at); return t ? [t.total] : []; });
+      if (totals.length) steps.push({ at, total: Math.min(...totals) });
+    }
+    // Measured within one shop, so finding a cheaper shop isn't reported as a price drop.
+    let drop = 0, since = '';
+    if (best) {
+      const history = best.offer.history, from = new Date(now - WINDOW).toISOString(), recent = history.filter(p => p.at >= from), older = history.filter(p => p.at < from).at(-1);
+      const base = older ?? recent[0], was = base && pointAud(base, rates)?.total;
+      if (was != null && was - best.total >= Math.max(1, was * .02)) { drop = was - best.total; since = older ? from : base!.at; }
+    }
+    things.set(item.id, {
+      id: item.id, name: item.name, state: item.archivedAt ? 'have' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
+      options: [], best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt ? 0 : drop, since, steps,
+      kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
+      art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: item.image,
+    });
+  }
+  for (const project of data.projects) {
+    const options = data.items.filter(i => i.projectId === project.id).map(i => things.get(i.id)!).sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+    const undecided = options.filter(o => o.state !== 'have'), prices = undecided.flatMap(o => o.price ?? []);
+    // Options that share a drawing get a colour each, so they can be told apart.
+    const seen = new Map<string, number>();
+    for (const o of [...options].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+      const n = seen.get(o.picture) ?? 0;
+      seen.set(o.picture, n + 1);
+      if (n && !o.tint) o.tint = SHADES[(n - 1) % SHADES.length];
+    }
+    // Before kits, an option could be bought without closing its project. If nothing else is left to choose, that settled it.
+    const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
+    things.set(project.id, {
+      id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
+      options, chosen, price: prices[0] ?? null, prices, unpriced: false, drop: 0, since: '', steps: [],
+      kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
+    });
+  }
+  const settled = (project?: Project) => !!project && things.get(project.id)!.state === 'have';
+  for (const thing of things.values()) {
+    if (thing.state === 'have') { if (!thing.chosen) owned.push(thing); }
+    else if (!thing.of) open.push(thing);
+  }
+  const byNew = (a: Thing, b: Thing) => b.createdAt.localeCompare(a.createdAt);
+  const kits = data.kits.map(kit => {
+    const lines = kit.lines.flatMap(id => things.get(id) ?? []), missing = lines.filter(t => t.state !== 'have');
+    return { kit, lines, missing, ready: lines.length - missing.length, complete: lines.length > 0 && !missing.length, cost: missing.reduce((sum, t) => sum + (t.price ?? 0), 0), unpriced: missing.filter(t => t.price == null).length };
+  });
+  return { things, kits, open: open.sort(byNew), owned: owned.sort(byNew), drops: [...things.values()].filter(t => t.state === 'want' && t.drop > 0 && !settled(t.of)).sort((a, b) => b.drop - a.drop) };
+}
+
+export type Sort = 'new' | 'price' | 'kits' | 'name';
+export function sortThings(list: Thing[], sort: Sort) {
+  const by: Record<Sort, (a: Thing, b: Thing) => number> = {
+    new: (a, b) => b.createdAt.localeCompare(a.createdAt),
+    price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity) || 0,
+    kits: (a, b) => b.kits.length - a.kits.length,
+    name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+  };
+  return [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || by[sort](a, b) || by.new(a, b));
+}
+export const allTags = (list: Thing[]) => [...new Set(list.flatMap(t => [...t.tags, ...t.options.flatMap(o => o.tags)]))].sort();
+export const hasTag = (thing: Thing, tag: string) => !tag || thing.tags.includes(tag) || thing.options.some(o => o.tags.includes(tag));
+export function search(things: Iterable<Thing>, query: string) {
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return !terms.length ? [] : [...things].filter(t => {
+    const text = [t.name, t.notes, ...t.tags, t.of?.name ?? '', ...(t.item?.offers.map(o => o.shop) ?? [])].join(' ').toLocaleLowerCase();
+    return !t.chosen && terms.every(term => text.includes(term));
+  });
+}

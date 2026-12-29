@@ -1,0 +1,142 @@
+// Everything that can be checked without a browser: node --test test/logic.test.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { convert, discard, have, intoProject, record, setInKit, unhave } from '../lib/actions.ts';
+import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
+import { ago, blankPrice, cleanTitle, findLink, toPoint } from '../lib/format.ts';
+import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
+import { newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
+import { matchPicture, PICTURES } from '../lib/pictures.ts';
+import { readBackup, type Batch } from '../lib/store.ts';
+import { buildWorld, search, sortThings } from '../lib/things.ts';
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
+const pt = (price: number, days = 0, more: Partial<Point> = {}): Point => ({ id: crypto.randomUUID(), price, currency: 'AUD', shipping: 0, audRate: 1, at: daysAgo(days), source: 'manual', ...more });
+const shop = (name: string, ...history: Point[]): Offer => ({ id: crypto.randomUUID(), shop: name, url: `https://${name.toLowerCase()}.com.au/p`, history });
+const data = (d: Partial<Data>): Data => ({ items: [], projects: [], kits: [], ...d });
+// What the store does with a batch, minus the storage.
+function apply(d: Data, b: Batch): Data {
+  const put = <T extends { id: string }>(rows: T[], next: T[] = [], gone: string[] = []) => [...rows.filter(r => !gone.includes(r.id) && !next.some(n => n.id === r.id)), ...next];
+  const gone = (b.remove ?? []).map(r => r.id);
+  return { items: put(d.items, b.items, gone), projects: put(d.projects, b.projects, gone), kits: put(d.kits, b.kits, gone) };
+}
+
+test('a project is a placeholder, then a choice, then yours', () => {
+  const filter = newProject({ name: 'Water filter' }), kit = newKit({ name: 'Hike', lines: [filter.id] });
+  let d = data({ projects: [filter], kits: [kit] });
+  assert.equal(buildWorld(d).things.get(filter.id)!.state, 'gap');
+  const a = newItem({ name: 'Sawyer', projectId: filter.id, offers: [shop('Snowys', pt(60))] }), b = newItem({ name: 'BeFree', projectId: filter.id, offers: [shop('BCF', pt(75))] });
+  d = { ...d, items: [a, b] };
+  let w = buildWorld(d);
+  assert.equal(w.things.get(filter.id)!.state, 'deciding');
+  assert.deepEqual(w.open.map(t => t.name), ['Water filter'], 'options are folded into their project');
+  assert.equal(w.kits[0].cost, 60, 'a kit counts the cheapest option');
+  d = apply(d, have(d, [w.things.get(b.id)!])); w = buildWorld(d);
+  assert.equal(w.kits[0].complete, true); assert.deepEqual(w.owned.map(t => t.name), ['BeFree']); assert.equal(w.open.length, 0);
+  assert.equal(w.things.get(filter.id)!.chosen!.name, 'BeFree');
+  d = apply(d, unhave(d, w.things.get(b.id)!)); w = buildWorld(d);
+  assert.equal(w.things.get(filter.id)!.state, 'deciding'); assert.equal(w.owned.length, 0);
+});
+
+test('one thing fills its place in every kit', () => {
+  const lamp = newItem({ name: 'Headlamp' }), kits = ['Hike', 'Camp'].map(name => newKit({ name, lines: [lamp.id] }));
+  let d = data({ items: [lamp], kits });
+  d = apply(d, have(d, [buildWorld(d).things.get(lamp.id)!]));
+  assert.ok(buildWorld(d).kits.every(k => k.complete));
+});
+
+test('a price drop is measured within one shop', () => {
+  const dropped = newItem({ name: 'A', offers: [shop('One', pt(100, 30), pt(80, 2))] }), elsewhere = newItem({ name: 'B', offers: [shop('One', pt(100, 30)), shop('Two', pt(80, 2))] }), old = newItem({ name: 'C', offers: [shop('One', pt(100, 400), pt(80, 300))] });
+  const w = buildWorld(data({ items: [dropped, elsewhere, old] }));
+  assert.deepEqual(w.drops.map(t => [t.name, t.drop]), [['A', 20]]);
+  assert.equal(w.things.get(elsewhere.id)!.price, 80);
+});
+
+test('correcting a typo is not a price drop', () => {
+  let o = record({ ...shop('One'), history: [] }, pt(2499)); o = record(o, pt(249.9));
+  assert.deepEqual(o.history.map(p => p.price), [249.9]);
+  o = record({ ...o, history: [pt(249.9, 5)] }, pt(199)); assert.deepEqual(o.history.map(p => p.price), [249.9, 199]);
+  assert.equal(record(o, pt(199)).history.length, 2, 'an unchanged price adds nothing');
+});
+
+test('foreign prices count shipping and say they are estimates', () => {
+  const t = [...buildWorld(data({ items: [newItem({ name: 'Mat', offers: [shop('REI', pt(100, 1, { currency: 'USD', shipping: 20, audRate: 1.5 }))] })] })).things.values()][0];
+  assert.equal(t.price, 180); assert.equal(t.best!.estimated, true);
+  assert.throws(() => toPoint({ ...blankPrice(), price: '10', currency: 'USD' }, {}), /1 USD/);
+  assert.equal(toPoint({ ...blankPrice(), price: '$1,299.50' }, {})!.price, 1299.5);
+  assert.equal(toPoint(blankPrice(), {}), undefined);
+});
+
+test('placeholders and products convert into each other and keep their kits', () => {
+  const gap = newProject({ name: 'Kindle', notes: 'the big one', tags: ['travel'] }), kit = newKit({ name: 'Trip', lines: [gap.id] });
+  let d = data({ projects: [gap], kits: [kit] }); d = apply(d, convert(d, buildWorld(d).things.get(gap.id)!));
+  assert.equal(d.projects.length, 0); assert.equal(d.items[0].notes, 'the big one'); assert.deepEqual(d.kits[0].lines, [d.items[0].id]);
+  d = apply(d, convert(d, buildWorld(d).things.get(d.items[0].id)!));
+  assert.equal(d.items.length, 0); assert.deepEqual(d.projects[0].tags, ['travel']); assert.deepEqual(d.kits[0].lines, [d.projects[0].id]);
+});
+
+test('moving finds into a project moves their place in kits', () => {
+  const a = newItem({ name: 'A' }), b = newItem({ name: 'B' }), kit = newKit({ name: 'K', lines: [a.id, b.id] }), p = newProject({ name: 'Which' });
+  const d0 = data({ items: [a, b], kits: [kit] }), d = apply(d0, intoProject(d0, [a.id, b.id], p));
+  assert.deepEqual(d.kits[0].lines, [p.id]); assert.equal(buildWorld(d).things.get(p.id)!.options.length, 2);
+  assert.deepEqual(setInKit(d, kit.id, [p.id], false).kits![0].lines, []);
+  assert.deepEqual(discard(d, [buildWorld(d).things.get(p.id)!]).remove, [{ kind: 'projects', id: p.id, revision: 0 }]);
+});
+
+test('sorting and search', () => {
+  const w = buildWorld(data({ items: [newItem({ name: 'Cheap', offers: [shop('A', pt(5))] }), newItem({ name: 'Dear', pinned: true, offers: [shop('B', pt(50))] }), newItem({ name: 'Unpriced', tags: ['kayaking'] })] }));
+  assert.deepEqual(sortThings(w.open, 'price').map(t => t.name), ['Dear', 'Cheap', 'Unpriced'], 'pinned first, unpriced last');
+  assert.deepEqual(search(w.things.values(), 'kayak').map(t => t.name), ['Unpriced']);
+});
+
+test('backups from the first version still restore', () => {
+  const id = crypto.randomUUID(), pid = crypto.randomUUID();
+  const v1 = { format: 'keepsake', version: 1, exportedAt: daysAgo(1), projects: [{ id: pid, name: 'Tents', revision: 1, createdAt: daysAgo(9) }], items: [{ id, name: 'Tent', image: '', notes: '', projectId: pid, offers: [shop('Snowys', pt(400, 3))], revision: 2, createdAt: daysAgo(9) }] };
+  const b = readBackup(JSON.stringify(v1));
+  assert.equal(b.items[0].projectId, pid); assert.deepEqual(b.kits, []); assert.equal(b.items[0].art, ''); assert.equal(b.projects[0].notes, '');
+  assert.throws(() => readBackup('{}'), /not a Keepsake backup/); assert.throws(() => readBackup(JSON.stringify({ ...v1, version: 3 })), /newer/);
+  const kit = newKit({ name: 'K', lines: [id, crypto.randomUUID()] });
+  assert.deepEqual(readBackup(JSON.stringify({ ...v1, version: 2, kits: [kit] })).kits[0].lines, [id], 'a missing thing is dropped from its kit');
+});
+
+test('price checks record real moves and leave odd readings alone', async () => {
+  const item = newItem({ name: 'A', offers: [shop('One', pt(100, 5, { shipping: 10 })), shop('Two', pt(100, 5)), shop('Three', pt(100, 5)), shop('Four', pt(100, 5)), shop('Five', pt(100, 5))] }), [one, two, three, four, five] = item.offers, d = data({ items: [item] });
+  const read = (o: Offer, price: number | null, currency = 'AUD') => ({ item: item.id, offer: o.id, url: o.url, price, currency });
+  const { items: [next], read: ok, missed } = applyReadings(d, [read(one, 80), read(two, 100), read(three, 90, 'USD'), read(four, 9), read(five, null)], { USD: { rate: 1.5, date: '' } });
+  assert.deepEqual(next.offers.map(o => o.history.length), [2, 1, 1, 1, 1]); assert.equal(next.offers[0].history[1].shipping, 10, 'shipping carries over');
+  assert.ok(next.offers[1].checkedAt); assert.deepEqual([ok, missed], [2, 3]);
+  assert.equal(dueOffers(buildWorld({ ...d, items: [next] })).length, 3, 'the two just read are not due');
+  const owned = newItem({ name: 'B', archivedAt: daysAgo(1), offers: [shop('Six', pt(1, 9))] });
+  assert.equal(dueOffers(buildWorld(data({ items: [owned] })), { force: true }).length, 0);
+  let calls = 0; const due = dueOffers(buildWorld(d)), result = await readPrices(due, async () => { calls++; throw new Error('key'); }, () => true);
+  assert.ok(calls <= 3, 'a broken relay is not asked again'); assert.equal(result.problem!.message, 'key');
+});
+
+test('reading shop pages', () => {
+  const url = 'https://www.snowys.com.au/products/jetboil-minimo?variant=22', product = (o: object) => ({ '@type': 'Product', name: 'Jetboil MiniMo', ...o });
+  const offer = (price: unknown, more = {}) => ({ '@type': 'Offer', price, priceCurrency: 'AUD', ...more });
+  const read = (nodes: unknown[], meta = {}) => extractProduct(nodes, meta, 'Title', url);
+  assert.deepEqual([read([product({ offers: offer('249.95') })]).price, read([product({ offers: offer('1,249.95') })]).price], [249.95, 1249.95]);
+  assert.equal(read([product({ offers: [offer(10), offer(10)] })]).price, 10, 'every size costs the same');
+  assert.equal(read([product({ offers: [offer(10, { sku: '11' }), offer(20, { sku: '22' })] })]).price, 20, 'the link names a variant');
+  const unsure = extractProduct([product({ offers: [offer(10), offer(20)] })], {}, '', 'https://www.snowys.com.au/x'); assert.equal(unsure.price, null); assert.ok(unsure.warning);
+  assert.equal(read([{ '@type': 'ProductGroup', name: 'Shirt', hasVariant: [product({ offers: offer(30) }), product({ offers: offer(30) })] }]).price, 30);
+  assert.equal(read([product({ offers: { '@type': 'AggregateOffer', lowPrice: 5, highPrice: 9, priceCurrency: 'AUD' } })]).price, null, 'a range is not a price');
+  assert.equal(read([], { 'og:title': 'Mug', 'product:price:amount': '12.00', 'product:price:currency': 'AUD' }).price, 12);
+  assert.equal(read([product({ name: 'Other', offers: offer(1) }), product({ offers: offer(2) })], { 'og:title': 'Jetboil MiniMo | Snowys' }).price, 2, 'not the related product');
+  assert.equal(shopName('https://www.paddypallin.com.au/x'), 'Paddypallin'); assert.equal(shopName('https://shop.com/x', 'Paddy Pallin'), 'Paddy Pallin');
+  assert.equal(nameFromLink('https://www.snowys.com.au/products/nemo-fillo-pillow'), 'Nemo fillo pillow');
+});
+
+test('what was typed, pasted or shared', () => {
+  assert.deepEqual(findLink('Jetboil https://a.com.au/x?y=1'), { url: 'https://a.com.au/x?y=1', rest: 'Jetboil' });
+  assert.equal(findLink('snowys.com.au/jetboil')!.url, 'https://snowys.com.au/jetboil');
+  for (const name of ['headlamp', 'Mug 0.5 L', 'USB-C cable', 'St. John kit']) assert.equal(findLink(name), null, name);
+  assert.equal(cleanTitle('Jetboil MiniMo | Snowys Outdoors'), 'Jetboil MiniMo'); assert.equal(cleanTitle('Half-zip fleece'), 'Half-zip fleece');
+  assert.equal(ago(new Date().toISOString()), 'today'); assert.equal(ago(daysAgo(1)), 'yesterday');
+});
+
+test('drawings', () => {
+  for (const [name, id] of Object.entries({ 'Water filter': 'filter', 'Jetboil MiniMo': 'stove', 'Tent pegs': 'pegs', 'Tent for the car': 'bigtent', 'Something odd': '' })) assert.equal(matchPicture(name), id, name);
+  for (const p of PICTURES) { assert.ok(p.svg.length > 40, p.id); assert.doesNotMatch(p.svg, /@[cd]|<script|on\w+=/, p.id); }
+});

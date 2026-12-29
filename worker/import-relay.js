@@ -7,14 +7,14 @@
 // Settings (Worker → Settings → Variables and Secrets):
 //   KEEPSAKE_KEY    Secret. A long random string; enter the same one in Keepsake.
 //   ALLOWED_ORIGIN  Text. Where Keepsake is hosted, e.g. https://yourname.github.io
-//                   (origin only: no path, no trailing slash). Comma-separate several.
+//                   Comma-separate several.
 
 const MAX_BYTES = 2_000_000;
 const USER_AGENT = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
 
 export default {
   async fetch(request, env) {
-    const allowed = String(env.ALLOWED_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
+    const allowed = String(env.ALLOWED_ORIGIN || '').split(',').map(s => originOf(s.trim())).filter(Boolean);
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || 'null',
@@ -77,6 +77,9 @@ function publicUrl(raw) {
   u.hash = '';
   return u.toString();
 }
+
+// The site's full address works too: only the https://name part counts.
+function originOf(value) { try { return new URL(value).origin; } catch { return value; } }
 
 function sameSecret(given, expected) {
   const a = new TextEncoder().encode(given), b = new TextEncoder().encode(expected);

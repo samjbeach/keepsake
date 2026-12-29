@@ -1,0 +1,241 @@
+// Drives the built app in a phone-sized Chromium. Build first, then: node test/browser.mjs [part of a check's name]
+// Needs Playwright, which isn't one of Keepsake's dependencies: npm i --no-save playwright && npx playwright install chromium
+import assert from 'node:assert/strict';
+import { timingSafeEqual } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import relay from '../worker/import-relay.js';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+// The relay runs on Cloudflare, which adds this to the standard crypto.
+crypto.subtle.timingSafeEqual ??= timingSafeEqual;
+let shops = () => new Response('', { status: 404 });
+globalThis.fetch = async url => shops(String(url));
+
+const dist = new URL('../dist/', import.meta.url).pathname, types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const serve = () => new Promise(done => {
+  const state = { down: false }, server = createServer((q, r) => {
+    if (state.down) { r.destroy(); return; }
+    try { const file = q.url.split('?')[0].slice(1) || 'index.html', body = readFileSync(join(dist, file)); r.writeHead(200, { 'content-type': types[extname(file)] ?? 'text/plain' }); r.end(body); } catch { r.writeHead(404); r.end(); }
+  }).listen(0, () => done({ url: `http://localhost:${server.address().port}/`, state, stop: () => { server.closeAllConnections(); server.close(); } }));
+});
+
+// ---------- sample data, in the shape version 1 saved it ----------
+const uid = () => crypto.randomUUID(), ago = days => new Date(Date.now() - days * 864e5).toISOString();
+const shop = (name, url, ...points) => ({ id: uid(), shop: name, url, history: points.map(([price, days]) => ({ id: uid(), price, currency: 'AUD', shipping: 0, audRate: 1, at: ago(days), source: 'manual' })) });
+const item = (name, more = {}) => ({ id: uid(), name, image: '', notes: '', tags: [], projectId: null, archivedAt: null, pinned: false, offers: [], revision: 1, createdAt: ago(20), ...more });
+const project = (name, more = {}) => ({ id: uid(), name, revision: 1, createdAt: ago(30), ...more });
+function sample() {
+  const mats = project('Camp mattress'), empty = project('Water filter');
+  return { projects: [mats, empty], items: [
+    item('Exped MegaMat', { projectId: mats.id, offers: [shop('Tentworld', 'https://www.tentworld.com.au/a', [429, 9])] }),
+    item('Ether Light', { projectId: mats.id, offers: [shop('Wild Earth', 'https://www.wildearth.com.au/a', [319, 9])] }),
+    item('Jetboil MiniMo', { tags: ['camping'], pinned: true, offers: [shop('Snowys', 'https://www.snowys.com.au/c', [279.95, 50], [249.95, 8])] }),
+    item('Garmin inReach', { tags: ['safety'], offers: [shop('JB Hi-Fi', 'https://www.jbhifi.com.au/d', [649, 30], [549, 4])] }),
+    item('Petzl Headlamp', { tags: ['camping'], archivedAt: ago(40) }), item('Osprey Exos 58', { archivedAt: ago(80) }),
+  ] };
+}
+const now = () => new Date().toISOString(), kit = (name, lines) => ({ id: uid(), name, ground: 0, lines, revision: 1, createdAt: now() });
+const find = (d, name) => [...d.items, ...d.projects].find(x => x.name.startsWith(name)).id;
+const withKits = (d = sample()) => ({ ...d, kits: [kit('Hike', [find(d, 'Osprey'), find(d, 'Petzl'), find(d, 'Camp mattress')]), kit('Drive', [find(d, 'Petzl'), find(d, 'Camp mattress'), find(d, 'Jetboil')])] });
+
+// ---------- helpers ----------
+const read = page => page.evaluate(() => new Promise((done, fail) => { const r = indexedDB.open('keepsake-wishlist'); r.onerror = () => fail(r.error); r.onsuccess = () => { const db = r.result, out = { version: db.version }, names = [...db.objectStoreNames], t = db.transaction(names); for (const n of names) { const q = t.objectStore(n).getAll(); q.onsuccess = () => { out[n] = q.result; }; } t.oncomplete = () => { db.close(); done(out); }; }; }));
+const fill = (page, data) => page.evaluate(data => new Promise(done => { const r = indexedDB.open('keepsake-wishlist'); r.onsuccess = () => { const db = r.result, t = db.transaction([...db.objectStoreNames], 'readwrite'); for (const n of db.objectStoreNames) for (const row of data[n] ?? []) t.objectStore(n).put(row); t.oncomplete = () => { db.close(); done(); }; }; }), data);
+const fillV1 = (page, data) => page.evaluate(data => new Promise((done, fail) => { const r = indexedDB.open('keepsake-wishlist', 1); r.onerror = () => fail(r.error); r.onupgradeneeded = () => { r.result.createObjectStore('items', { keyPath: 'id' }); r.result.createObjectStore('projects', { keyPath: 'id' }); }; r.onsuccess = () => { const db = r.result, t = db.transaction(['items', 'projects'], 'readwrite'); for (const n of ['items', 'projects']) for (const row of data[n]) t.objectStore(n).put(row); t.oncomplete = () => { db.close(); done(); }; }; }), data);
+const until = async (check, what) => { for (let n = 0; n < 60; n++) { if (await check()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail(`timed out: ${what}`); };
+const settle = page => page.waitForTimeout(480); // sheets and glides
+const h1 = page => page.locator('h1').innerText();
+const button = (page, name, exact = true) => page.getByRole('button', { name, exact });
+const row = (page, name) => page.locator('#scr .rw', { hasText: name });
+const sheet = page => page.locator('dialog .pane:not([hidden])').first();
+const toast = (page, text) => page.locator('#toast.on', { hasText: text }).waitFor({ timeout: 3000 });
+const isOpen = page => page.locator('dialog').evaluate(d => d.open);
+
+const checks = {
+  async 'a version 1 list upgrades in place'({ page, url }) {
+    const before = sample();
+    await page.route('**/*.js', r => r.abort()); await page.goto(url); await fillV1(page, before); // before any of the app runs
+    await page.unroute('**/*.js'); await page.reload(); await page.locator('h1').waitFor();
+    assert.equal(await h1(page), '2 finds have dropped in price');
+    const after = await read(page);
+    assert.equal(after.version, 2); assert.deepEqual(after.kits, []);
+    for (const n of ['items', 'projects']) for (const was of before[n]) assert.deepEqual(after[n].find(x => x.id === was.id), was, `${was.name} is untouched`);
+    assert.match(await row(page, 'Water filter').innerText(), /Placeholder/); assert.match(await row(page, 'Camp mattress').innerText(), /2 options[\s\S]*from \$319/);
+    await button(page, 'Owned').click(); await settle(page); assert.equal(await page.locator('.shelf button').count(), 2);
+  },
+
+  async 'placeholder, options, got it, undo'({ page, start }) {
+    await start(withKits());
+    await row(page, 'Water filter').locator('.op').click(); await settle(page);
+    await button(sheet(page), 'Hike').click();
+    for (const name of ['Sawyer Squeeze', 'Katadyn BeFree']) { await sheet(page).getByLabel('Add an option by name or link').fill(name); await button(sheet(page), 'Add').click(); await sheet(page).locator('.opt', { hasText: name }).waitFor(); }
+    await sheet(page).locator('.opt', { hasText: 'Katadyn' }).getByRole('button', { name: 'Got this one' }).click(); await toast(page, 'Got it');
+    let d = await read(page); const filter = d.projects.find(p => p.name === 'Water filter');
+    assert.equal(filter.chosenId, d.items.find(i => i.name.startsWith('Katadyn')).id); assert.ok(d.items.find(i => i.name.startsWith('Katadyn')).archivedAt);
+    assert.equal(await row(page, 'Water filter').count(), 0);
+    await button(page, 'Undo').click(); await row(page, 'Water filter').waitFor();
+    d = await read(page); assert.equal(d.projects.find(p => p.name === 'Water filter').chosenId ?? null, null); assert.equal(d.items.find(i => i.name.startsWith('Katadyn')).archivedAt, null);
+  },
+
+  async 'the last missing thing completes a kit'({ page, start }) {
+    await start(withKits());
+    await button(page, 'Kits').click(); await settle(page); assert.equal(await h1(page), 'Hike is 1 thing short');
+    await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page);
+    assert.match(await page.locator('.hero p').innerText(), /2 of 3 here. About \$319 to go/);
+    await button(page, 'Got Camp mattress').click(); await settle(page); assert.match(await sheet(page).innerText(), /Which one did you get\?/);
+    await sheet(page).locator('.opt', { hasText: 'Ether Light' }).getByRole('button', { name: 'Got this one' }).click(); await toast(page, 'Hike is complete'); await settle(page);
+    assert.equal(await page.locator('.hero.full').count(), 1); assert.equal(await page.locator('.hero .tl.have').count(), 3);
+    await button(page, 'You have Ether Light. Undo').click(); await toast(page, 'Back on your list'); assert.equal(await page.locator('.hero.full').count(), 0);
+  },
+
+  async 'Back closes sheets one at a time, then leaves the kit'({ page, start }) {
+    await start(withKits());
+    await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Drive' }).click(); await settle(page);
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page); await button(page, 'Name, tags, picture and more').click(); await settle(page); await button(page, 'Change').click(); await settle(page);
+    assert.match(await sheet(page).innerText(), /^Picture/);
+    await page.keyboard.press('Escape'); assert.equal(await sheet(page).locator('h2').innerText(), 'Details');
+    await page.keyboard.press('Escape'); assert.match(await sheet(page).innerText(), /Jetboil MiniMo/);
+    await page.keyboard.press('Escape'); assert.equal(await isOpen(page), false); await settle(page);
+    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.match(await h1(page), /short/); await page.goBack(); await settle(page); assert.match(await h1(page), /dropped/);
+  },
+
+  async 'pulling a sheet down closes it and keeps what you typed'({ page, start }) {
+    await start(sample());
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page);
+    await sheet(page).getByLabel('Notes').fill('Orange <b>one</b> & "lid"');
+    const grab = await page.locator('.grab').boundingBox(), x = grab.x + grab.width / 2;
+    await page.mouse.move(x, grab.y + 10); await page.mouse.down(); await page.mouse.move(x, grab.y + 90, { steps: 4 }); await page.mouse.move(x, grab.y + 260, { steps: 4 }); await page.mouse.up();
+    await until(async () => !(await isOpen(page)), 'the sheet closes');
+    await until(async () => (await read(page)).items.some(i => i.notes === 'Orange <b>one</b> & "lid"'), 'the note is saved');
+  },
+
+  async 'saving by name, by link, and twice'({ page, start }) {
+    await start(withKits());
+    const field = () => sheet(page).getByLabel('Paste a link, or just name it');
+    await button(page, 'Save something').click(); await settle(page);
+    assert.equal(await field().evaluate(e => e === document.activeElement), true, 'ready to type');
+    await field().fill('Camp pillow <img src=x onerror=alert(1)>'); await button(sheet(page), 'Hike').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Camp pillow'); await settle(page);
+    let d = await read(page), made = d.projects.find(p => p.name.startsWith('Camp pillow')); assert.ok(d.kits.find(k => k.name === 'Hike').lines.includes(made.id)); assert.equal(await page.locator('img[src=x]').count(), 0);
+    await button(page, 'Save something').click(); await settle(page); await field().fill('https://www.bcf.com.au/p/nemo-fillo-pillow?utm_source=x');
+    assert.equal(await sheet(page).getByLabel('Name', { exact: true }).inputValue(), 'Nemo fillo pillow');
+    await sheet(page).getByLabel('Price at Bcf').fill('$59.95'); await sheet(page).locator('.ch', { hasText: 'Camp pillow' }).click(); await button(sheet(page), 'Add option').click(); await toast(page, 'Nemo fillo pillow added'); await settle(page);
+    d = await read(page); const nemo = d.items.find(i => i.name.startsWith('Nemo')); assert.equal(nemo.projectId, made.id); assert.equal(nemo.offers[0].url, 'https://www.bcf.com.au/p/nemo-fillo-pillow'); assert.equal(nemo.offers[0].history[0].price, 59.95);
+    await button(page, 'Save something').click(); await settle(page); await field().fill('https://www.bcf.com.au/p/nemo-fillo-pillow'); await button(sheet(page), 'Open it').click(); await settle(page); assert.match(await sheet(page).innerText(), /Nemo fillo pillow/);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page);
+    await button(page, 'Save something').click(); await settle(page); await field().fill('Esky'); await button(sheet(page), 'Have it').click(); await button(sheet(page), 'Add to Owned').click(); await toast(page, 'Esky saved'); await settle(page); assert.match(await h1(page), /^3 things you own/);
+  },
+
+  async 'sharing from Chrome'({ page, start, url }) {
+    await start(sample());
+    await page.goto(`${url}?title=${encodeURIComponent('Nemo Fillo Pillow | Snowys Outdoors')}&text=${encodeURIComponent('https://www.snowys.com.au/fillo')}`); await sheet(page).waitFor(); await settle(page);
+    assert.equal(await sheet(page).getByLabel('Name', { exact: true }).inputValue(), 'Nemo Fillo Pillow'); assert.equal(new URL(page.url()).search, '');
+    await button(sheet(page), 'Save find').click(); await toast(page, 'Nemo Fillo Pillow saved'); assert.ok((await read(page)).items.some(i => i.offers[0]?.url === 'https://www.snowys.com.au/fillo'));
+    await page.goto(`${url}?text=${encodeURIComponent('https://www.snowys.com.au/c')}`); await sheet(page).waitFor(); assert.match(await sheet(page).innerText(), /already saved/);
+    await page.goto(`${url}?text=thermos`); await sheet(page).waitFor(); assert.equal(await sheet(page).locator('input').first().inputValue(), 'thermos');
+  },
+
+  async 'the relay fills in links and re-checks prices'({ page, start, url }) {
+    // Runs the relay's own code. Only the shops it would fetch from are made up.
+    const asked = [], env = { KEEPSAKE_KEY: 'a-long-enough-secret', ALLOWED_ORIGIN: `${url}keepsake/` };
+    shops = link => { asked.push(link); if (link.endsWith('/fillo')) return new Response(null, { status: 302, headers: { location: `${link}-pillow` } }); if (link.includes('tentworld')) return new Response('no', { status: 403 }); const price = link.includes('snowys.com.au/c') ? 199 : link.includes('jbhifi') ? 549 : 59; return new Response(`<title>Nemo Fillo</title><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Nemo Fillo', image: 'https://cdn.shop.com/p.png', offers: { '@type': 'Offer', price, priceCurrency: 'AUD' } })}</script>`, { headers: { 'content-type': 'text/html' } }); };
+    await page.route('https://relay.workers.dev/**', async r => { const q = r.request(), res = await relay.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), origin: new URL(url).origin }, body: q.postData() ?? undefined }), env); await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() }); });
+    await start(sample()); assert.equal(asked.length, 0, 'nothing is sent anywhere without a relay');
+    await button(page, 'Settings and backup').click(); await settle(page); await sheet(page).getByLabel('Relay address').fill('https://relay.workers.dev'); await sheet(page).getByLabel('Key', { exact: true }).fill('a-long-enough-secret'); await button(sheet(page), 'Save').click();
+    await until(async () => (await read(page)).items.find(i => i.name.startsWith('Jetboil')).offers[0].history.length === 3, 'the new price is recorded');
+    await page.keyboard.press('Escape'); await settle(page);
+    const d = await read(page), jet = d.items.find(i => i.name.startsWith('Jetboil')), garmin = d.items.find(i => i.name.startsWith('Garmin'));
+    assert.equal(jet.offers[0].history.at(-1).price, 199); assert.equal(garmin.offers[0].history.length, 2); assert.ok(garmin.offers[0].checkedAt);
+    assert.equal(d.items.find(i => i.name === 'Ether Light').offers[0].history.length, 1, 'an implausible price is not recorded');
+    assert.match(await row(page, 'Jetboil').innerText(), /\$199[\s\S]*down \$80\.95/);
+    await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('https://www.bcf.com.au/fillo');
+    await until(async () => await sheet(page).getByLabel('Name', { exact: true }).inputValue() === 'Nemo Fillo', 'the page fills in the name'); assert.equal(await sheet(page).locator('#price').inputValue(), '59');
+    await button(sheet(page), 'Save find').click(); await toast(page, 'saved'); { const nemo = (await read(page)).items.find(i => i.name === 'Nemo Fillo'); assert.equal(nemo.image, 'https://cdn.shop.com/p.png'); assert.equal(nemo.offers[0].url, 'https://www.bcf.com.au/fillo'); }
+    const n = asked.length; await page.reload(); await page.waitForTimeout(2200); assert.equal(asked.filter((x, i) => i >= n && x.includes('snowys')).length, 0, 'not again the same day');
+    await button(page, 'Settings and backup').click(); await settle(page); assert.match(await sheet(page).innerText(), /1 shop couldn’t be read|2 shops couldn’t be read/);
+    for (const [key, text] of [['a-different-secret-now', /didn’t accept the key/], ['short', /KEEPSAKE_KEY of 16/]]) { env.KEEPSAKE_KEY = key; await button(sheet(page), 'Check now').click(); await until(async () => text.test(await sheet(page).innerText()), `explains ${text}`); }
+  },
+
+  async 'back up, lose everything, restore'({ page, start }) {
+    const all = withKits(); await start(all);
+    await button(page, 'Settings and backup').click(); await settle(page);
+    const [download] = await Promise.all([page.waitForEvent('download'), button(sheet(page), 'Back up now').click()]), file = await download.path();
+    const strip = d => JSON.stringify(['items', 'projects', 'kits'].map(k => d[k].map(x => [x.id, x.name, x.projectId, x.lines, x.offers?.length]).sort()));
+    const was = await read(page);
+    await page.evaluate(() => new Promise(done => { const r = indexedDB.open('keepsake-wishlist'); r.onsuccess = () => { const db = r.result, t = db.transaction([...db.objectStoreNames], 'readwrite'); for (const n of db.objectStoreNames) t.objectStore(n).clear(); t.oncomplete = () => { db.close(); done(); }; }; }));
+    await page.reload(); await page.locator('h1').waitFor(); assert.equal(await h1(page), 'What are you after?');
+    await button(page, 'Restore a backup').click(); await settle(page); await page.setInputFiles('input[type=file]', file); await sheet(page).getByRole('alert').getByRole('button', { name: 'Restore' }).click(); await toast(page, 'Restored 8 things and 2 kits');
+    assert.equal(strip(await read(page)), strip(was));
+    const v1 = join(mkdtempSync(join(tmpdir(), 'keepsake-')), 'v1.json'); writeFileSync(v1, JSON.stringify({ format: 'keepsake', version: 1, exportedAt: now(), ...sample() }));
+    await settle(page); await button(page, 'Settings and backup').click(); await settle(page); await page.setInputFiles('input[type=file]', v1); await button(sheet(page), 'Replace everything').click(); await toast(page, 'Restored 8 things'); assert.equal((await read(page)).kits.length, 0);
+  },
+
+  async 'selecting several'({ page, start }) {
+    await start(withKits());
+    await button(page, 'Select').click(); await row(page, 'Jetboil').locator('.op').click(); await row(page, 'Garmin').locator('.op').click(); await button(page, 'Next').click(); await settle(page);
+    await sheet(page).getByLabel('New project').fill('Treat'); await button(sheet(page), 'Create').click(); await toast(page, '2 things in Treat');
+    const d = await read(page), treat = d.projects.find(p => p.name === 'Treat'); assert.equal(d.items.filter(i => i.projectId === treat.id).length, 2); assert.ok(d.kits.find(k => k.name === 'Drive').lines.includes(treat.id));
+    await button(page, 'Undo').click(); await row(page, 'Jetboil').waitFor(); assert.equal((await read(page)).projects.length, 2);
+    await row(page, 'Garmin').evaluate(e => e.scrollIntoView({ block: 'center' })); const box = await row(page, 'Garmin').locator('.op').boundingBox(); await page.mouse.move(box.x + 60, box.y + 20); await page.mouse.down(); await page.waitForTimeout(600); await page.mouse.up();
+    assert.equal(await isOpen(page), false); assert.match(await page.locator('#bar').innerText(), /1 selected/);
+    await button(page, 'Next').click(); await settle(page); await button(sheet(page), 'Remove').click(); await toast(page, '1 thing removed'); await button(page, 'Undo').click(); await row(page, 'Garmin').waitFor();
+  },
+
+  async 'kits: new from a tag, add, recolour, duplicate, delete'({ page, start }) {
+    await start(sample());
+    await button(page, 'Kits').click(); await settle(page); await button(page, 'New kit').click(); await settle(page); await sheet(page).getByLabel('Kit name').fill('Overnighter'); await button(sheet(page), 'Tagged camping').click(); await button(sheet(page), 'Lay it out').click();
+    await until(async () => await h1(page) === 'Overnighter', 'the kit opens'); await settle(page); assert.equal(await page.locator('.hero .tl').count(), 2);
+    await button(page, 'Add to this kit').click(); await settle(page); const field = sheet(page).getByLabel('Search your things, or type a new one');
+    await field.fill('Trowel'); await button(sheet(page), 'Need it').click(); await field.fill('Mug'); await button(sheet(page), 'Have it').click(); await toast(page, '4 things in Overnighter'); await sheet(page).locator('.op', { hasText: 'Osprey' }).click(); await button(sheet(page), 'Done').click(); await settle(page);
+    assert.match(await page.locator('.hero p').innerText(), /3 of 5 here/);
+    await button(page, 'Kit options').click(); await settle(page); await button(sheet(page), 'Lagoon').click(); await sheet(page).getByLabel('Name').fill('Two nights'); await button(sheet(page), 'Duplicate').click();
+    await until(async () => /copy$/.test(await h1(page)), 'the copy opens'); await settle(page); assert.equal((await read(page)).kits.length, 2); assert.ok((await read(page)).kits.some(k => k.name === 'Two nights' && k.ground === 2));
+    await button(page, 'Kit options').click(); await settle(page); await button(sheet(page), 'Delete').click(); await toast(page, 'deleted'); assert.equal((await read(page)).kits.length, 1); await button(page, 'Undo').click(); await until(async () => (await read(page)).kits.length === 2, 'the kit is back');
+  },
+
+  async 'pictures: a dead photo, a chosen drawing, a colour'({ page, start }) {
+    const d = sample(), jet = d.items.find(i => i.name.startsWith('Jetboil')); jet.image = 'https://cdn.shop.com/gone.jpg'; await page.route('https://cdn.shop.com/**', r => r.abort()); await start(d);
+    await until(async () => await row(page, 'Jetboil').locator('.dr').count() === 1, 'the drawing stands in');
+    await row(page, 'Garmin').locator('.op').click(); await settle(page); await button(page, 'Name, tags, picture and more').click(); await settle(page); await button(page, 'Change').click(); await settle(page);
+    await sheet(page).getByLabel('Find a drawing').fill('mug'); await button(sheet(page), 'mug').click(); await button(sheet(page), 'Colour 1').click();
+    await until(async () => { const g = (await read(page)).items.find(i => i.name.startsWith('Garmin')); return g.art === 'mug' && /^#/.test(g.tint); }, 'the choice is saved');
+  },
+
+  async 'quick taps all count'({ page, start }) {
+    const d = sample(); d.items.push(...['Kettle', 'Dry bag', 'Wetsuit'].map(n => item(n))); await start(d); await page.setViewportSize({ width: 412, height: 1500 });
+    for (const n of ['Kettle', 'Dry bag', 'Wetsuit', 'Garmin']) { const b = await row(page, n).locator('.ck').boundingBox(); await page.touchscreen.tap(b.x + 20, b.y + 25); await page.waitForTimeout(200); }
+    await until(async () => (await read(page)).items.filter(i => i.archivedAt).length === 6, 'all four are ticked');
+    const at = async n => { const b = await button(page, n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; }, kits = await at('Kits'), owned = await at('Owned');
+    await page.touchscreen.tap(...kits); await page.waitForTimeout(90); await page.touchscreen.tap(...owned); await until(async () => /things you own/.test(await h1(page)), 'the second tab opens');
+  },
+
+  async 'opens with no signal'({ page, start, state }) {
+    await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
+    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
+    await button(page, 'Got Jetboil MiniMo').click(); await toast(page, 'Got it');
+  },
+};
+for (const width of [320, 360]) for (const colorScheme of ['light', 'dark']) checks[`fits ${width} px, ${colorScheme}`] = Object.assign(async ({ page, start }) => {
+  const d = withKits(); d.items.push(item('An unreasonably-long-product-name-without-many-breaks 3000 Professional Edition', { offers: [shop('A shop with a very long trading name Pty Ltd', 'https://www.long.com.au/x', [12999.95, 30], [11999.95, 3])] })); await start(d);
+  const fits = async where => { const wide = await page.evaluate(() => /* a row's tick hangs 9 px into the margin on purpose */ [...document.querySelectorAll('#scr, dialog[open] .sb, dialog[open], #bar, .tray, .shop, .rw')].filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + (e.className === 'rw' ? 9 : 1)).map(e => e.className || e.id || e.tagName)); assert.deepEqual(wide, [], `${where} scrolls sideways`); };
+  await fits('Finds'); for (const name of ['An unreasonably', 'Camp mattress', 'Water filter']) { await row(page, name).locator('.op').click(); await settle(page); await fits(name); await page.keyboard.press('Escape'); await settle(page); }
+  await button(page, 'Settings and backup').click(); await settle(page); await fits('Settings'); await page.keyboard.press('Escape'); await settle(page);
+  await button(page, 'Kits').click(); await settle(page); await fits('Kits'); await page.locator('.tray').first().click(); await settle(page); await fits('Kit'); await page.goBack(); await settle(page); await button(page, 'Owned').click(); await settle(page); await fits('Owned');
+}, { options: { viewport: { width, height: 640 }, colorScheme } });
+
+// ---------- run ----------
+const only = process.argv[2] ?? '', names = Object.keys(checks).filter(n => n.includes(only)), browser = await chromium.launch(); let failed = 0;
+async function run(name) {
+  const server = await serve(), context = await browser.newContext({ viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true, acceptDownloads: true, ...checks[name].options }), page = await context.newPage(), problems = [];
+  page.setDefaultTimeout(5000); page.on('pageerror', e => problems.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) problems.push(m.text()); });
+  await context.route(u => u.hostname !== 'localhost', r => r.abort()); // nothing real is contacted
+  const start = async data => { await page.goto(server.url); await page.locator('h1').waitFor(); await fill(page, data); await page.reload(); await page.locator('#scr .rw').first().waitFor(); };
+  try { await checks[name]({ page, start, url: server.url, state: server.state }); assert.deepEqual(problems, []); console.log(`✓ ${name}`); }
+  catch (e) { failed++; console.log(`✗ ${name}\n    ${e.message.split('\n').slice(0, 14).join('\n    ')}\n    ${(e.stack.match(/browser\.mjs:\d+/g) ?? []).slice(0, 3).join(' ')}`); if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `fail-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); }
+  finally { await context.close(); server.stop(); }
+}
+const queue = [...names]; await Promise.all(Array.from({ length: 4 }, async () => { for (let n; (n = queue.shift());) await run(n); }));
+await browser.close(); console.log(`${names.length - failed} of ${names.length} passed`); process.exit(failed ? 1 : 0);

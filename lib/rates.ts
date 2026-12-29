@@ -1,6 +1,6 @@
 // Exchange rates straight from Frankfurter (free, no key, CORS-enabled), cached on
 // the device. When offline, the last rates are reused; each keeps its own date.
-import type { Rates } from './pricing';
+import type { Rates } from './pricing.ts';
 
 const KEY = 'keepsake.rates.v1', FRESH_FOR = 60 * 60 * 1000;
 type Cached = { fetchedAt: number; rates: Rates };
