@@ -49,8 +49,16 @@ test('one thing fills its place in every kit', () => {
 test('a price drop is measured within one shop', () => {
   const dropped = newItem({ name: 'A', offers: [shop('One', pt(100, 30), pt(80, 2))] }), elsewhere = newItem({ name: 'B', offers: [shop('One', pt(100, 30)), shop('Two', pt(80, 2))] }), old = newItem({ name: 'C', offers: [shop('One', pt(100, 400), pt(80, 300))] });
   const w = buildWorld(data({ items: [dropped, elsewhere, old] }));
-  assert.deepEqual(w.drops.map(t => [t.name, t.drop]), [['A', 20]]);
+  assert.deepEqual([dropped, elsewhere, old].map(i => w.things.get(i.id)!.drop), [20, 0, 0]);
   assert.equal(w.things.get(elsewhere.id)!.price, 80);
+});
+
+test('only a price read from the shop, on its way down, makes the banner', () => {
+  const read = { source: 'import' as const }, a = (name: string, ...h: Point[]) => newItem({ name, offers: [shop('One', ...h)] });
+  const sale = pt(80, 2, read), items = [a('Read', pt(100, 30), sale), a('Typed', pt(100, 30, read), pt(80, 2)), a('Going back up', pt(100, 30, read), pt(60, 9, read), pt(80, 2, read))];
+  const w = buildWorld(data({ items }));
+  assert.deepEqual(w.drops.map(t => [t.name, t.sale]), [['Read', sale.id]]);
+  assert.equal(w.things.get(items[1].id)!.drop, 20, 'a typed drop still shows on the item');
 });
 
 test('correcting a typo is not a price drop', () => {

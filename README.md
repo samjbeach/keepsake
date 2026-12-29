@@ -72,6 +72,7 @@ npm run test:browser   # the built app in a phone-sized Chromium; needs Playwrig
 
 - `app/` has the screens, `app/sheets/` what slides up over them, and `app/state.tsx` ties them to storage.
 - `lib/store.ts` saves to the phone. `lib/things.ts` works out everything the screens show from what's saved. `lib/actions.ts` is what each tap changes.
+- `lib/seen.ts` remembers which price drops you've seen. A new one gets a big card on Finds, then a small one. Prices you typed in yourself aren't announced.
 - `lib/graph.ts` works out the price graph, which opens on the lowest price and when it was; touch it to read any other time.
 - `lib/importer.ts` reads shop pages and `lib/check.ts` re-checks prices, both through `worker/import-relay.js`.
 - `service-worker.js` is the offline cache; the build adds the file list.

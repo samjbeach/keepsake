@@ -34,7 +34,7 @@ const serve = () => new Promise(done => {
 
 // ---------- sample data, in the shape version 1 saved it ----------
 const uid = () => crypto.randomUUID(), ago = days => new Date(Date.now() - days * 864e5).toISOString();
-const shop = (name, url, ...points) => ({ id: uid(), shop: name, url, history: points.map(([price, days]) => ({ id: uid(), price, currency: 'AUD', shipping: 0, audRate: 1, at: ago(days), source: 'manual' })) });
+const shop = (name, url, ...points) => ({ id: uid(), shop: name, url, history: points.map(([price, days]) => ({ id: uid(), price, currency: 'AUD', shipping: 0, audRate: 1, at: ago(days), source: 'import' })) });
 const item = (name, more = {}) => ({ id: uid(), name, image: '', notes: '', tags: [], projectId: null, archivedAt: null, pinned: false, offers: [], revision: 1, createdAt: ago(20), ...more });
 const project = (name, more = {}) => ({ id: uid(), name, revision: 1, createdAt: ago(30), ...more });
 function sample() {
@@ -109,7 +109,7 @@ const checks = {
     await page.keyboard.press('Escape'); assert.equal(await sheet(page).locator('h2').innerText(), 'Details');
     await page.keyboard.press('Escape'); assert.match(await sheet(page).innerText(), /Jetboil MiniMo/);
     await page.keyboard.press('Escape'); assert.equal(await isOpen(page), false); await settle(page);
-    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.match(await h1(page), /short/); await page.goBack(); await settle(page); assert.match(await h1(page), /dropped/);
+    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.match(await h1(page), /short/); await page.goBack(); await settle(page); assert.match(await h1(page), /dropped|on your list/);
   },
 
   async 'pulling a sheet down closes it and keeps what you typed'({ page, start }) {
@@ -246,6 +246,27 @@ const checks = {
     await settle(page); await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('Gadget'); await button(sheet(page), 'Picture').click(); await sheet(page).getByLabel('Find a drawing').fill('drill'); await button(sheet(page), 'drill').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Gadget saved'); assert.equal((await read(page)).projects.find(p => p.name === 'Gadget').art, 'drill');
   },
 
+  async 'a price drop is big until seen, then small'({ page, start }) {
+    const typed = shop('Two', 'https://two.com.au/a', [100, 30], [70, 3]); typed.history[1].source = 'manual';
+    await start({ projects: [], items: [item('Stove', { offers: [shop('One', 'https://one.com.au/a', [100, 30], [80, 3])] }), item('Lamp', { offers: [shop('One', 'https://one.com.au/b', [100, 30], [90, 3])] }), item('Typed', { offers: [typed] })] });
+    const big = page.locator('.drop'), small = page.locator('.dip'), names = l => l.locator('h2, b').allInnerTexts();
+    assert.equal(await h1(page), '2 finds have dropped in price'); assert.deepEqual(await names(big), ['Stove', 'Lamp'], 'a price you typed isn’t announced');
+    await page.waitForTimeout(1900); assert.equal(await big.count(), 2, 'nothing shrinks while you look');
+    await page.reload(); await big.first().waitFor(); assert.deepEqual(await names(big), ['Lamp'], 'the second card was off screen, so it is still news'); assert.deepEqual(await names(small), ['Stove']); assert.match(await small.innerText(), /\$80, down \$20/);
+    await big.click(); await settle(page); await page.waitForTimeout(200); await page.keyboard.press('Escape'); await settle(page);
+    assert.equal(await big.count(), 0, 'opening it counts'); assert.equal(await small.count(), 2); assert.equal(await h1(page), '3 things on your list');
+    // A further drop is news again.
+    const d = await read(page), stove = d.items.find(i => i.name === 'Stove'); stove.offers[0].history.push({ ...stove.offers[0].history[1], id: uid(), price: 60, at: ago(0) });
+    await fill(page, { items: [stove] }); await page.reload(); await big.first().waitFor(); assert.deepEqual(await names(big), ['Stove']); assert.deepEqual(await names(small), ['Lamp']);
+  },
+
+  async 'a project says which shop is cheapest'({ page, start }) {
+    const d = sample(); d.items[0].offers.push(shop('BCF', 'https://www.bcf.com.au/a', [299, 5])); await start(d);
+    await row(page, 'Camp mattress').locator('.op').click(); await settle(page); const text = await sheet(page).innerText();
+    assert.match(text, /2 options, cheapest at BCF/); assert.doesNotMatch(text, /more\.|Cheapest\./);
+    assert.deepEqual(await page.locator('.opt .at').allInnerTexts(), ['BCF', 'Wild Earth']);
+  },
+
   async 'a missed sale stays readable on the graph'({ page, start }) {
     await start({ projects: [], items: [item('Stove', { offers: [shop('One', 'https://one.com.au/a', [249, 90], [179, 40], [229, 37], [239, 10])] })] });
     await row(page, 'Stove').locator('.op').click(); await settle(page);
@@ -257,7 +278,7 @@ const checks = {
 
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
-    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
+    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped|on your list/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
     await button(page, 'Got Jetboil MiniMo').click(); await toast(page, 'Got it');
   },
 };
