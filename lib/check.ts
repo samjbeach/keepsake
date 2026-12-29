@@ -6,7 +6,7 @@ import type { World } from './things.ts';
 
 const DUE = 20 * 36e5, AT_ONCE = 3, MOST = 60, KEY = 'keepsake.priceCheck';
 export type Due = { item: string; offer: string; url: string };
-export type Reading = Due & { price: number | null; currency: string };
+export type Reading = Due & { price: number | null; currency: string; /** Why there is no price. */ why?: string };
 export type Summary = { at: string; read: number; missed: number; problem?: string };
 
 export function lastCheck(): Summary | null { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } }
@@ -26,7 +26,7 @@ export async function readPrices(due: Due[], read: (url: string) => Promise<{ pr
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let next; !problem && (next = queue.shift());) {
       try { const { price, currency } = await read(next.url); readings.push({ ...next, price, currency }); }
-      catch (e) { if (stop(e)) problem = e as Error; else readings.push({ ...next, price: null, currency: '' }); }
+      catch (e) { if (stop(e)) problem = e as Error; else readings.push({ ...next, price: null, currency: '', why: (e as Error).message }); }
     }
   }));
   return { readings, problem };
@@ -38,7 +38,7 @@ export async function readPrices(due: Due[], read: (url: string) => Promise<{ pr
  * misread page, so it is left for you to check.
  */
 export function applyReadings(data: Data, readings: Reading[], rates: Rates, at = new Date().toISOString()) {
-  const items: Item[] = []; let read = 0, missed = 0;
+  const items: Item[] = [], why: string[] = []; let read = 0, missed = 0;
   for (const item of data.items) {
     const mine = readings.filter(r => r.item === item.id);
     if (!mine.length) continue;
@@ -46,9 +46,13 @@ export function applyReadings(data: Data, readings: Reading[], rates: Rates, at 
     const offers = item.offers.map(offer => {
       const reading = mine.find(r => r.offer === offer.id && r.url === offer.url), last = latest(offer);
       if (!reading) return offer;
-      const { price, currency } = reading, odd = price === null || !currency || (last && (last.currency !== currency || (last.price > 0 && (price < last.price / 4 || price > last.price * 4))));
+      // A page that names no currency is taken to mean the same one as last time.
+      const { price } = reading, currency = reading.currency || last?.currency || '', odd = price === null || !currency || (last && (last.currency !== currency || (last.price > 0 && (price < last.price / 4 || price > last.price * 4))));
       const audRate = currency === 'AUD' ? 1 : rates[currency]?.rate ?? last?.audRate;
-      if (odd || !audRate) { missed++; return offer; }
+      if (odd || !audRate) {
+        missed++; why.push(reading.why ?? (price === null ? 'The page loaded, but Keepsake couldn’t find one clear price on it.' : `The page says ${currency} ${price}, which looks wrong, so it wasn’t saved.`));
+        return offer;
+      }
       read++; changed = true;
       if (last && last.price === price) return { ...offer, checkedAt: at };
       const point: Point = { id: crypto.randomUUID(), price: price!, currency, shipping: last?.shipping ?? 0, audRate, rateDate: rates[currency]?.date, at, source: 'import' };
@@ -56,5 +60,5 @@ export function applyReadings(data: Data, readings: Reading[], rates: Rates, at 
     });
     if (changed) items.push({ ...item, offers });
   }
-  return { items, read, missed };
+  return { items, read, missed, why };
 }

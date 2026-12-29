@@ -45,7 +45,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
         setImage(p.image);
         if (p.price !== null && !touched.current.price) setPrice(d => ({ ...d, price: String(p.price), currency: p.currency || 'AUD', source: 'import' }));
         setNote(p.warning || (p.price !== null && !p.currency ? 'The page didn’t say which currency, so check it.' : ''));
-      }, e => { if (live) setNote(e instanceof RelayError ? `${(e as Error).message} You can still fill it in.` : 'That shop couldn’t be read, so fill in what you know.'); }).finally(() => { if (live) setReading(false); });
+      }, e => { if (live) setNote(e instanceof RelayError ? `${(e as Error).message} You can still fill it in.` : `${(e as Error).message} Fill in what you know.`); }).finally(() => { if (live) setReading(false); });
     }, 350);
     return () => { live = false; clearTimeout(t); setReading(false); };
   }, [url, canRead, !!saved]); // eslint-disable-line react-hooks/exhaustive-deps

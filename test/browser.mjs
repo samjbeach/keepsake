@@ -1,6 +1,7 @@
 // Drives the built app in a phone-sized Chromium. Build first, then: node test/browser.mjs [part of a check's name]
 // Needs Playwright, which isn't one of Keepsake's dependencies: npm i --no-save playwright && npx playwright install chromium
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -12,8 +13,16 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 // The relay runs on Cloudflare, which adds this to the standard crypto.
 crypto.subtle.timingSafeEqual ??= timingSafeEqual;
-let shops = () => new Response('', { status: 404 });
-globalThis.fetch = async url => shops(String(url));
+const stubs = new Map(), shopsFor = (app, answer) => stubs.set(app, answer);
+/** Runs the relay's own code for one page. The shops it fetches from are made up, one set per check. */
+async function useRelay(page, app, env = { KEEPSAKE_KEY: 'a-long-enough-secret', ALLOWED_ORIGIN: app }) {
+  await page.route('https://relay.workers.dev/**', async r => {
+    const q = r.request(), res = await calls.run(app, () => relay.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), origin: new URL(app).origin }, body: q.postData() ?? undefined }), env));
+    await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  });
+}
+const calls = new AsyncLocalStorage();
+globalThis.fetch = async link => stubs.get(calls.getStore())(String(link));
 
 const dist = new URL('../dist/', import.meta.url).pathname, types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const serve = () => new Promise(done => {
@@ -141,8 +150,8 @@ const checks = {
   async 'the relay fills in links and re-checks prices'({ page, start, url }) {
     // Runs the relay's own code. Only the shops it would fetch from are made up.
     const asked = [], env = { KEEPSAKE_KEY: 'a-long-enough-secret', ALLOWED_ORIGIN: `${url}keepsake/` };
-    shops = link => { asked.push(link); if (link.endsWith('/fillo')) return new Response(null, { status: 302, headers: { location: `${link}-pillow` } }); if (link.includes('tentworld')) return new Response('no', { status: 403 }); const price = link.includes('snowys.com.au/c') ? 199 : link.includes('jbhifi') ? 549 : 59; return new Response(`<title>Nemo Fillo</title><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Nemo Fillo', image: 'https://cdn.shop.com/p.png', offers: { '@type': 'Offer', price, priceCurrency: 'AUD' } })}</script>`, { headers: { 'content-type': 'text/html' } }); };
-    await page.route('https://relay.workers.dev/**', async r => { const q = r.request(), res = await relay.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), origin: new URL(url).origin }, body: q.postData() ?? undefined }), env); await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() }); });
+    shopsFor(url, link => { asked.push(link); if (link.endsWith('/fillo')) return new Response(null, { status: 302, headers: { location: `${link}-pillow` } }); if (link.includes('tentworld')) return new Response('no', { status: 403 }); const price = link.includes('snowys.com.au/c') ? 199 : link.includes('jbhifi') ? 549 : 59; return new Response(`<title>Nemo Fillo</title><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Nemo Fillo', image: 'https://cdn.shop.com/p.png', offers: { '@type': 'Offer', price, priceCurrency: 'AUD' } })}</script>`, { headers: { 'content-type': 'text/html' } }); });
+    await useRelay(page, url, env);
     await start(sample()); assert.equal(asked.length, 0, 'nothing is sent anywhere without a relay');
     await button(page, 'Settings and backup').click(); await settle(page); await sheet(page).getByLabel('Relay address').fill('https://relay.workers.dev'); await sheet(page).getByLabel('Key', { exact: true }).fill('a-long-enough-secret'); await button(sheet(page), 'Save').click();
     await until(async () => (await read(page)).items.find(i => i.name.startsWith('Jetboil')).offers[0].history.length === 3, 'the new price is recorded');
@@ -157,6 +166,19 @@ const checks = {
     const n = asked.length; await page.reload(); await page.waitForTimeout(2200); assert.equal(asked.filter((x, i) => i >= n && x.includes('snowys')).length, 0, 'not again the same day');
     await button(page, 'Settings and backup').click(); await settle(page); assert.match(await sheet(page).innerText(), /1 shop couldn’t be read|2 shops couldn’t be read/);
     for (const [key, text] of [['a-different-secret-now', /didn’t accept the key/], ['short', /KEEPSAKE_KEY of 16/]]) { env.KEEPSAKE_KEY = key; await button(sheet(page), 'Check now').click(); await until(async () => text.test(await sheet(page).innerText()), `explains ${text}`); }
+  },
+
+  async 'awkward shop pages'({ page, start, url }) {
+    const ld = body => `<script type="application/ld+json">${body}</script>`, pages = {
+      'www.newline.com.au': `<title>Mat</title>${ld('{"@type":"Product","name":"Mat","description":"Two\nlines","offers":{"@type":"Offer","price":"90","priceCurrency":"AUD"}}')}`,
+      'www.tagged.com.au': `<title itemprop="name">Stove | Tagged</title>${ld('{"@type":"Organization"}')}<div itemscope itemtype="http://schema.org/Product"><span itemprop="name">Stove</span><span itemprop="offers" itemscope itemtype="http://schema.org/Offer"><meta itemprop="priceCurrency" content="AUD"/><meta itemprop="price" content="90.00"/><div itemprop="priceSpecification" itemscope itemtype="http://schema.org/UnitPriceSpecification"><meta itemprop="price" content="150"></div></span></div>`,
+      'www.busy.com.au': '<title>Server Busy</title>', 'www.shell.com.au': '<title>Home Page - Shell</title>',
+    };
+    shopsFor(url, link => new Response(pages[new URL(link).hostname], { headers: { 'content-type': 'text/html' } })); await useRelay(page, url); await page.addInitScript(() => localStorage.setItem('keepsake.import.v1', JSON.stringify({ endpoint: 'https://relay.workers.dev/', key: 'a-long-enough-secret' })));
+    await start({ projects: [], items: Object.keys(pages).map(h => item(h, { offers: [shop(h, `https://${h}/p`, [100, 9])] })) });
+    const last = async h => (await read(page)).items.find(i => i.name === h).offers[0].history.at(-1).price;
+    await until(async () => await last('www.newline.com.au') === 90 && await last('www.tagged.com.au') === 90, 'both prices are read');
+    for (const [h, why] of [['www.busy.com.au', 'The shop blocked the relay.'], ['www.shell.com.au', 'only shows its products inside a real browser']]) { await row(page, h).locator('.op').click(); await settle(page); await button(sheet(page), 'Check now').click(); await toast(page, why); await page.keyboard.press('Escape'); await settle(page); assert.equal(await last(h), 100); }
   },
 
   async 'back up, lose everything, restore'({ page, start }) {

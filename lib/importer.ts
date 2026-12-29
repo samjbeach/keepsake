@@ -38,7 +38,7 @@ export function nameFromLink(url: string) {
 const list = (v: unknown): any[] => Array.isArray(v) ? v : v ? [v] : [];
 const amount = (v: unknown) => { const text = String(v ?? '').trim().replace(/,(?=\d{3}\b)/g, ''); return /^\d+(\.\d+)?$/.test(text) && Number(text) <= 1e9 ? Number(text) : null; };
 const isType = (v: any, type: string) => list(v?.['@type']).some(t => typeof t === 'string' && t.split('/').pop() === type);
-type Quote = { price: number; currency: string; ids: string };
+type Quote = { price: number; currency: string; ids: string; member: boolean };
 
 // A product's prices. Sizes and colours each come with their own.
 function quotes(product: any): Quote[] {
@@ -46,8 +46,10 @@ function quotes(product: any): Quote[] {
     if (isType(o, 'AggregateOffer') && o.lowPrice !== undefined && String(o.lowPrice) !== String(o.highPrice ?? o.lowPrice)) return list(o.offers).length ? list(o.offers) : [{ ...o, price: null }];
     return isType(o, 'AggregateOffer') ? [{ ...o, price: o.price ?? o.lowPrice }] : [o];
   }).flatMap(o => {
-    const spec = list(o?.priceSpecification)[0], price = amount(o?.price ?? spec?.price);
-    return price === null ? [] : [{ price, currency: String(o.priceCurrency ?? spec?.priceCurrency ?? '').toUpperCase(), ids: [o.url, o.sku, o['@id'], product.sku].filter(Boolean).join(' ') }];
+    // Shops with a free club list its price beside the full one, and that's the one worth watching.
+    const specs = list(o?.priceSpecification), club = specs.find(s => (/member/i.test(String(s?.priceType ?? '')) || s?.validForMemberTier) && amount(s.price) !== null);
+    const spec = club ?? specs[0], price = amount(club?.price ?? o?.price ?? spec?.price);
+    return price === null ? [] : [{ price, currency: String(o.priceCurrency ?? spec?.priceCurrency ?? '').toUpperCase(), ids: [o.url, o.sku, o['@id'], product.sku].filter(Boolean).join(' '), member: !!club }];
   });
   return [...own, ...list(product?.hasVariant).flatMap(quotes)];
 }
@@ -80,9 +82,27 @@ export function extractProduct(nodes: unknown[], meta: Record<string, string>, t
   const name = plain(String(p?.name ?? meta['og:title'] ?? meta['twitter:title'] ?? title ?? '')).replace(/\s+/g, ' ').trim().slice(0, 200);
   return {
     name, image, price, currency: /^[A-Z]{3}$/.test(currency) ? currency : '', shop: shopName(url, meta['og:site_name']), url,
-    warning: price === null ? 'No price found on the page, so add it below.' : !same || !sure ? 'This page lists several versions. Check the price is for yours.' : '',
+    warning: price === null ? 'No price found on the page, so add it below.' : !same || !sure ? 'This page lists several versions. Check the price is for yours.' : pool[0]?.member ? 'This is the shop’s member price.' : '',
   };
 }
+
+// Some shops tag the visible page (itemprop="price") instead of adding a data block.
+// Each value belongs to the closest thing around it, so a crossed-out "was" price,
+// which sits in a box of its own inside the offer, isn't mistaken for the price.
+function tagged(scope: Element, type: string): Record<string, unknown> {
+  const out: Record<string, unknown> = { '@type': type }, inner: Record<string, unknown[]> = {};
+  for (const e of scope.querySelectorAll('[itemprop]')) {
+    if (e.parentElement?.closest('[itemscope]') !== scope) continue;
+    const value = e.getAttribute('content') ?? e.getAttribute('src') ?? e.getAttribute('href') ?? e.textContent?.trim() ?? '';
+    for (const key of e.getAttribute('itemprop')!.split(/\s+/)) {
+      if ((key === 'offers' || key === 'priceSpecification') && e.hasAttribute('itemscope')) (inner[key] ??= []).push(tagged(e, e.getAttribute('itemtype')?.split('/').pop() || 'Offer'));
+      else if (!e.hasAttribute('itemscope')) out[key] ??= value;
+    }
+  }
+  return { ...out, ...inner };
+}
+
+const BLOCKED = /^\s*(server busy|robot check|just a moment|access denied|attention required|pardon our interruption|are you (a )?(robot|human))/i;
 
 export function parseProductPage(html: string, url: string) {
   const page = new DOMParser().parseFromString(html, 'text/html'); // Inert: no scripts run, nothing loads.
@@ -92,9 +112,17 @@ export function parseProductPage(html: string, url: string) {
     if (key) meta[key.toLowerCase()] = e.getAttribute('content') ?? '';
   }
   for (const script of page.querySelectorAll('script[type="application/ld+json"]')) {
-    try { nodes.push(JSON.parse(script.textContent ?? '')); } catch { /* Ignore broken data blocks. */ }
+    // Line breaks inside a description are a common slip that makes the whole block invalid.
+    try { nodes.push(JSON.parse((script.textContent ?? '').replace(/[\u0000-\u001f]+/g, ' '))); } catch { /* Ignore broken data blocks. */ }
   }
-  return extractProduct(nodes, meta, page.querySelector('title')?.textContent ?? '', url);
+  const title = page.querySelector('title')?.textContent ?? '';
+  if (BLOCKED.test(title)) throw new Error('The shop blocked the relay.');
+  const product = extractProduct(nodes, meta, title, url);
+  if (product.price !== null) return product;
+  const marked = [...page.querySelectorAll('[itemscope][itemtype$="/Product"]')].map(e => tagged(e, 'Product'));
+  if (marked.length) return extractProduct(marked, meta, title, url);
+  if (!meta['og:title'] && /^\s*home( ?page)?\b/i.test(title)) throw new Error('That shop only shows its products inside a real browser.');
+  return product;
 }
 
 /** The relay itself failed, so there's no point asking it about other shops. */
@@ -113,7 +141,10 @@ export async function importProduct(raw: string): Promise<ImportedProduct> {
   } catch { throw new RelayError(navigator.onLine ? 'Your import relay didn’t respond. Check its address, and that its ALLOWED_ORIGIN is ' + location.origin + '.' : 'You’re offline.'); }
   if (res.status === 401) throw new RelayError('Your import relay didn’t accept the key in Settings.');
   if (res.status === 500) throw new RelayError('Your import relay isn’t set up yet. It needs a KEEPSAKE_KEY of 16 or more characters.');
-  if (!res.ok) throw new Error('This shop couldn’t be read automatically.');
+  if (!res.ok) {
+    const said = await res.text().catch(() => ''), code = said.match(/refused the request \((\d{3})\)/)?.[1];
+    throw new Error(code === '404' || code === '410' ? 'The shop says that page is gone.' : code ? `The shop blocked the relay (${code}).` : res.status === 413 ? 'That page is too big for the relay.' : 'The relay couldn’t reach that shop.');
+  }
   const finalUrl = (() => { try { return webUrl(res.headers.get('X-Final-Url') || url); } catch { return url; } })();
   return parseProductPage(await res.text(), finalUrl);
 }

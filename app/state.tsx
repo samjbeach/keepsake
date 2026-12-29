@@ -143,9 +143,9 @@ export function AppState({ children }: { children: ReactNode }) {
     try {
       const fresh = await getRates(), before = new Set(buildWorld(latest.current, fresh).drops.map(t => t.id));
       const { readings, problem } = await readPrices(due, importProduct, e => e instanceof RelayError);
-      let result = { items: [] as Data['items'], read: 0, missed: 0 };
+      let result = { items: [] as Data['items'], read: 0, missed: 0, why: [] as string[] };
       if (readings.length) await act(d => { result = applyReadings(d, readings, fresh); return { items: result.items }; });
-      if (only !== '' && only !== 'all') { say(problem ? problem.message : result.read ? 'Prices are up to date' : 'Couldn’t read a price there'); return; }
+      if (only !== '' && only !== 'all') { say(problem ? problem.message : result.why[0] ?? 'Prices are up to date'); return; }
       const summary: Summary = { at: new Date().toISOString(), read: result.read, missed: result.missed, problem: problem?.message };
       rememberCheck(summary); setChecked(summary);
       const now = buildWorld(latest.current, fresh).drops.filter(t => !before.has(t.id));

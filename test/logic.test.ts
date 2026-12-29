@@ -102,9 +102,10 @@ test('backups from the first version still restore', () => {
 test('price checks record real moves and leave odd readings alone', async () => {
   const item = newItem({ name: 'A', offers: [shop('One', pt(100, 5, { shipping: 10 })), shop('Two', pt(100, 5)), shop('Three', pt(100, 5)), shop('Four', pt(100, 5)), shop('Five', pt(100, 5))] }), [one, two, three, four, five] = item.offers, d = data({ items: [item] });
   const read = (o: Offer, price: number | null, currency = 'AUD') => ({ item: item.id, offer: o.id, url: o.url, price, currency });
-  const { items: [next], read: ok, missed } = applyReadings(d, [read(one, 80), read(two, 100), read(three, 90, 'USD'), read(four, 9), read(five, null)], { USD: { rate: 1.5, date: '' } });
+  const { items: [next], read: ok, missed, why } = applyReadings(d, [read(one, 80), read(two, 100), read(three, 90, 'USD'), read(four, 9), { ...read(five, null), why: 'Blocked' }], { USD: { rate: 1.5, date: '' } });
   assert.deepEqual(next.offers.map(o => o.history.length), [2, 1, 1, 1, 1]); assert.equal(next.offers[0].history[1].shipping, 10, 'shipping carries over');
-  assert.ok(next.offers[1].checkedAt); assert.deepEqual([ok, missed], [2, 3]);
+  assert.ok(next.offers[1].checkedAt); assert.deepEqual([ok, missed], [2, 3]); assert.match(why[1], /AUD 9, which looks wrong/); assert.equal(why[2], 'Blocked');
+  assert.equal(applyReadings(d, [read(one, 80, '')], {}).read, 1, 'no currency means the same as before');
   assert.equal(dueOffers(buildWorld({ ...d, items: [next] })).length, 3, 'the two just read are not due');
   const owned = newItem({ name: 'B', archivedAt: daysAgo(1), offers: [shop('Six', pt(1, 9))] });
   assert.equal(dueOffers(buildWorld(data({ items: [owned] })), { force: true }).length, 0);
@@ -124,6 +125,9 @@ test('reading shop pages', () => {
   assert.equal(read([product({ offers: { '@type': 'AggregateOffer', lowPrice: 5, highPrice: 9, priceCurrency: 'AUD' } })]).price, null, 'a range is not a price');
   assert.equal(read([], { 'og:title': 'Mug', 'product:price:amount': '12.00', 'product:price:currency': 'AUD' }).price, 12);
   assert.equal(read([product({ name: 'Other', offers: offer(1) }), product({ offers: offer(2) })], { 'og:title': 'Jetboil MiniMo | Snowys' }).price, 2, 'not the related product');
+  const club = read([product({ offers: offer(500, { priceSpecification: [{ price: 500, priceType: 'https://schema.org/StrikethroughPrice' }, { price: '249.00', priceType: 'Member Price' }] }) })]);
+  assert.equal(club.price, 249); assert.match(club.warning, /member price/);
+  assert.equal(read([product({ offers: offer(129, { priceSpecification: { price: 199, priceType: 'https://schema.org/StrikethroughPrice' } }) })]).price, 129, 'not the crossed-out price');
   assert.equal(shopName('https://www.paddypallin.com.au/x'), 'Paddypallin'); assert.equal(shopName('https://shop.com/x', 'Paddy Pallin'), 'Paddy Pallin');
   assert.equal(nameFromLink('https://www.snowys.com.au/products/nemo-fillo-pillow'), 'Nemo fillo pillow');
 });
