@@ -57,6 +57,7 @@ Needs Node.js 22 or newer.
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # outputs dist/ (what Pages serves)
+npm test         # checks how the importer reads shop prices
 ```
 
 Code layout: `app/page.tsx` is the main screen; `lib/store.ts` is on-device storage; `lib/importer.ts` parses shop pages; `service-worker.js` is the offline cache (the build adds the file list); `worker/` holds the optional relay.
