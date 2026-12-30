@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { Tile } from '@/components/picture';
-import { setInKit } from '@/lib/actions';
-import type { PriceDraft } from '@/lib/format';
+import { intoProject, outOfProject, setInKit } from '@/lib/actions';
+import { count, type PriceDraft } from '@/lib/format';
 import { parseTags } from '@/lib/model';
-import { allTags, type Thing } from '@/lib/things';
+import { allTags, placesFor, type Thing } from '@/lib/things';
 import { haptic, useApp } from '../state';
 
 /** A field that saves itself when you leave it, close the sheet or switch apps. */
@@ -27,6 +27,19 @@ export function KitChips({ thing }: { thing: Thing }) {
     // A chosen option can be in a kit through its project, so taking it out takes both.
     return <button key={kit.id} className="ch" aria-pressed={on} onClick={() => { haptic(6); void act(d => setInKit(d, kit.id, on && thing.of ? [thing.id, thing.of.id] : [thing.id], !on)); }}>{on && <Icon name="ok"/>}<span>{kit.name}</span></button>;
   })}<button className="ch" onClick={() => push({ k: 'newkit', ids: [thing.id] })}><Icon name="plus"/>New kit</button></div></>;
+}
+
+/** The shortlist it's on, if any, and others it could go on. It's on one at a time. */
+export function ShortlistChips({ thing: t }: { thing: Thing }) {
+  const { world, act, push } = useApp(), list = t.of && world.things.get(t.of.id), kits = (k: Thing['kits']) => k.length > 1 ? count(k.length, 'kit') : k[0].name;
+  const tap = (p: Thing) => {
+    haptic(6);
+    if (p === list) { void act(d => outOfProject(d, t.id), `${t.name} is off ${p.name}`); return; }
+    void act(d => { const row = d.projects.find(x => x.id === p.id); return row ? intoProject(d, [t.id], row) : {}; }, `On ${p.name} now${!list && t.kits.length ? `, which takes its place in ${kits(t.kits)}` : ''}`);
+  };
+  return <><div className="sec"><h3>Shortlist</h3></div><div className="chips wrap" role="group" aria-label="Shortlist">{[...(list ? [list] : []), ...placesFor(world, t).filter(p => p !== list)].map(p => <button key={p.id} className="ch" aria-pressed={p === list} onClick={() => tap(p)}>{p === list && <Icon name="ok"/>}<span>{p.name}</span></button>)}<button className="ch" onClick={() => push({ k: 'shortlist', ids: [t.id] })}><Icon name="plus"/>New shortlist</button></div>
+    {list?.state === 'deciding' && list.kits.length > 0 && <p className="hint">{list.name} is in {kits(list.kits)}. Whichever you choose takes that place.</p>}
+  </>;
 }
 
 /** Tap the tags you use, or type a new one. Leaving the field keeps what you typed. */

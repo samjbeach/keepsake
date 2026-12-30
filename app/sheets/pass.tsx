@@ -8,12 +8,12 @@ import { haptic, SHEET_AWAY, useApp } from '../state';
 export function PassSheet({ ids }: { ids: string[] }) {
   const { world, act, pop, select, sheets } = useApp(), things = ids.flatMap(id => world.things.get(id) ?? []), one = things.length === 1 ? things[0] : undefined, [why, setWhy] = useState(one?.why ?? '');
   if (!things.length) return null;
-  const kits = one && !one.of ? one.kits : [];
+  const kits = one && !one.of ? one.kits : [], list = one?.of?.chosenId === one?.id ? one?.of : undefined;
   const decide = (e: FormEvent) => {
     e.preventDefault(); haptic(10); select(null);
     // Leaves this sheet and the one it came from, so an option takes you back to its project.
     pop(); pop();
-    const note = one ? `Decided against ${one.name}${kits.length ? `. It’s out of ${kits.length > 1 ? count(kits.length, 'kit') : kits[0].name}` : ''}` : `Decided against ${count(things.length, 'thing')}`;
+    const note = one ? `Decided against ${one.name}${kits.length ? `. It’s out of ${kits.length > 1 ? count(kits.length, 'kit') : kits[0].name}` : ''}${list ? `. ${list.name} is open again` : ''}` : `Decided against ${count(things.length, 'thing')}`;
     setTimeout(() => void act(d => pass(d, things, why), note), sheets.length > 2 ? 0 : SHEET_AWAY);
   };
   return <form className="pane" onSubmit={decide}><div className="sb">

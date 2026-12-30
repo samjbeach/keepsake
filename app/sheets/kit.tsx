@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { Tile } from '@/components/picture';
-import { discard, have, intoProject, setInKit } from '@/lib/actions';
+import { discard, have, intoProject, kitLine, setInKit } from '@/lib/actions';
 import { count, findLink } from '@/lib/format';
 import { newKit, newProject } from '@/lib/model';
-import { allTags, buildWorld, hasTag, isShortlist, type Thing } from '@/lib/things';
+import { allTags, buildWorld, hasTag, isShortlist, placesFor, type Thing } from '@/lib/things';
 import { GROUNDS } from '../kits';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { PickRow, useDraft } from './parts';
@@ -57,7 +57,7 @@ export function NewKitSheet({ ids }: { ids?: string[] }) {
     const [kind, value] = [start.slice(0, 1), start.slice(2)];
     const lines = given.length ? given.map(t => t.id) : kind === 'k' ? world.kits.find(k => k.kit.id === value)?.kit.lines ?? [] : kind === 't' ? all.filter(t => hasTag(t, value)).map(t => t.id) : [];
     const made = newKit({ name: name.trim(), ground: world.kits.length % 4, lines });
-    if (await act(() => ({ kits: [made] }))) { haptic(10); close(); select(null); setTimeout(() => openKit(made.id), SHEET_AWAY); }
+    if (await act(d => ({ kits: [{ ...made, lines: [...new Set(lines.map(id => kitLine(d, id)))] }] }))) { haptic(10); close(); select(null); setTimeout(() => openKit(made.id), SHEET_AWAY); }
   }
   return <form className="pane" onSubmit={create}><div className="sb"><h2>New kit</h2><input className="fd" data-focus aria-label="Kit name" placeholder="Weekend away, first-aid, espresso…" maxLength={80} autoComplete="off" enterKeyHint="done" value={name} onChange={e => setName(e.target.value)}/>
     {given.length ? <p className="hint">Starts with {given.length === 1 ? given[0].name : count(given.length, 'thing')}.</p> : (world.kits.length > 0 || tags.length > 0) && <><div className="sec"><h3>Start with</h3></div><div className="chips wrap">{chip('', 'Empty')}{world.kits.map(({ kit }) => chip(`k:${kit.id}`, `A copy of ${kit.name}`))}{tags.map(t => chip(`t:${t}`, `Tagged ${t}`))}</div></>}
@@ -71,7 +71,7 @@ export function BulkSheet({ ids }: { ids: string[] }) {
   const undecided = things.every(t => t.state !== 'have' && t.state !== 'passed');
   return <><div className="sb"><h2>{n}</h2>
     <div className="sec" style={{ paddingTop: 0 }}><h3>Add to a kit</h3></div><div className="chips wrap">{world.kits.map(({ kit }) => <button className="ch" key={kit.id} onClick={() => finish(() => void act(d => setInKit(d, kit.id, ids, true), `${n} added to ${kit.name}`))}><span>{kit.name}</span></button>)}<button className="ch" onClick={() => push({ k: 'newkit', ids })}><Icon name="plus"/>New kit</button></div>
-    {products && things.some(t => t.state !== 'have') && <><div className="sec"><h3>Put on a shortlist</h3></div><div className="chips wrap">{world.open.filter(t => t.project).map(t => <button className="ch" key={t.id} onClick={() => finish(() => void act(d => intoProject(d, ids, t.project!), `${n} added to ${t.name}`))}><span>{t.name}</span></button>)}<button className="ch" onClick={() => push({ k: 'shortlist', ids })}><Icon name="plus"/>New shortlist</button></div></>}
+    {products && things.some(t => t.state !== 'have') && <><div className="sec"><h3>Put on a shortlist</h3></div><div className="chips wrap">{placesFor(world, things[0]).map(t => <button className="ch" key={t.id} onClick={() => finish(() => void act(d => intoProject(d, ids, t.project!), `${n} added to ${t.name}`))}><span>{t.name}</span></button>)}<button className="ch" onClick={() => push({ k: 'shortlist', ids })}><Icon name="plus"/>New shortlist</button></div></>}
     {things.some(t => t.image && t.picture) && <><div className="sec"><h3>Picture</h3></div><div className="chips wrap">{([['photo', 'Photo everywhere'], ['drawing', 'Drawing everywhere'], ['', 'Photo in lists, drawing in kits']] as const).map(([kind, label]) => <button className="ch" key={kind} onClick={() => finish(() => void act(d => ({ items: d.items.filter(i => ids.includes(i.id)).flatMap(i => { const t = world.things.get(i.id)!, art = kind === 'drawing' ? t.picture : kind; return t.image && t.picture ? [{ ...i, art }] : []; }) }), 'Pictures changed'))}><span>{label}</span></button>)}</div></>}
     {undecided && <button className="tb" style={{ marginTop: 14 }} onClick={() => push({ k: 'pass', ids })}>Decided against {things.length > 1 ? 'these' : 'this'}</button>}
   </div><div className="sf"><button className="go alt" onClick={() => finish(() => void act(d => discard(d, things), `${n} removed`))}>Remove</button>{open.length === things.length && <button className="go" onClick={() => finish(() => void act(d => have(d, things), `Got ${n}`))}><Icon name="ok"/>Got them</button>}</div></>;

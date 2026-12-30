@@ -16,7 +16,7 @@ export function ShortlistSheet({ id, ids = [], tags: first = [] }: { id?: string
   if (id && !t) return null;
   const called = (t?.name ?? name).trim(), q = text.trim().toLowerCase(), drawn = matchPicture(called);
   // Making one that's already here, even as a placeholder, adds to it and keeps its place in any kit.
-  const same = t ? undefined : world.open.find(o => o.project && o.name.toLowerCase() === called.toLowerCase());
+  const same = t ? undefined : [...world.things.values()].find(o => o.project && ['gap', 'deciding', 'want'].includes(o.state) && o.name.toLowerCase() === called.toLowerCase());
   // What's already on it comes first, then whatever sounds like it.
   const near = (o: Thing) => now.includes(o.id) ? 99 : alike({ name: called }, o) * 2 + Number(!!drawn && o.picture === drawn);
   const all = [...new Set([...now.flatMap(i => world.things.get(i) ?? []), ...world.open.filter(o => o.item)])], list = all.filter(o => o.name.toLowerCase().includes(q)).sort((a, b) => near(b) - near(a));

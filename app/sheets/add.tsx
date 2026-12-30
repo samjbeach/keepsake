@@ -7,7 +7,8 @@ import { miss, NO_PRICE } from '@/lib/check';
 import { importProduct, nameFromLink, RelayError, shopName } from '@/lib/importer';
 import { newItem, newProject, webUrl, type Offer } from '@/lib/model';
 import type { Batch } from '@/lib/store';
-import { alike, buildWorld, sameKind, sameThing } from '@/lib/things';
+import { matchPicture } from '@/lib/pictures';
+import { buildWorld, placesFor, sameKind, sameThing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
 import { PriceFields, TagPicker } from './parts';
@@ -27,7 +28,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   const saved = url ? data.items.find(i => i.offers.some(o => o.url === url)) : undefined;
   // The decision may have been about the whole project this was an option for.
   const was = saved && world.things.get(saved.id), gone = [was, was?.of && world.things.get(was.of.id)].find(t => t?.state === 'passed');
-  const target = world.things.get(project), places = world.open.filter(t => t.project).map(t => ({ t, n: alike({ name }, t) })).sort((a, b) => b.n - a.n).slice(0, 8);
+  const target = world.things.get(project), places = placesFor(world, { name, picture: matchPicture(name) });
 
   // An option starts with its shortlist's tags, where you can see them and take them off.
   const compare = (id: string) => { const was = target?.tags ?? [], next = id === project ? '' : id; setProject(next); setTags(t => [...new Set([...t.filter(x => !was.includes(x)), ...world.things.get(next)?.tags ?? []])]); };
@@ -111,7 +112,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       {!url && exact && <><label className="lb" htmlFor="at">Shop <small>optional</small></label><input className="fd" id="at" autoComplete="off" maxLength={120} value={shop} onChange={e => setShop(e.target.value)}/></>}
       {product && !have && <PriceFields draft={price} set={d => { touched.current.price = true; setPrice(d); }} label={url && shop ? `Price at ${shop}` : 'Price'}/>}
       <div className="seg" role="group" aria-label="Do you have it?"><button type="button" aria-pressed={!have} onClick={() => setHave(false)}>Want it</button><button type="button" aria-pressed={have} onClick={() => setHave(true)}>Have it</button></div>
-      {product && !forProject && places.length > 0 && <><div className="sec"><h3>Put it on a shortlist</h3></div><div className="chips wrap">{places.map(({ t }) => <button type="button" key={t.id} className="ch" aria-pressed={project === t.id} onClick={() => compare(t.id)}>{project === t.id && <Icon name="ok"/>}<span>{t.name}</span></button>)}</div></>}
+      {product && !forProject && places.length > 0 && <><div className="sec"><h3>Put it on a shortlist</h3></div><div className="chips wrap">{places.map(t => <button type="button" key={t.id} className="ch" aria-pressed={project === t.id} onClick={() => compare(t.id)}>{project === t.id && <Icon name="ok"/>}<span>{t.name}</span></button>)}</div></>}
       {!(target && !have) && world.kits.length > 0 && <><div className="sec"><h3>Put it in a kit</h3></div><div className="chips wrap">{world.kits.map(({ kit }) => { const on = kits.includes(kit.id); return <button type="button" key={kit.id} className="ch" aria-pressed={on} onClick={() => setKits(on ? kits.filter(k => k !== kit.id) : [...kits, kit.id])}>{on && <Icon name="ok"/>}<span>{kit.name}</span></button>; })}</div></>}
     </>}
     {error && <p className="err" role="alert">{error}</p>}

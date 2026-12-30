@@ -3,10 +3,10 @@
 A private place to keep what catches your eye and what you already have, so you can be more deliberate about what you buy. Saving something here isn't a plan to buy it. Made for a phone. It installs as an Android app from Chrome and works offline.
 
 - **Finds** are things that caught your eye: a specific product with shops and prices in AUD, or a **placeholder** like "water filter" for when you don't know which one yet.
-- **Shortlists** compare options for one thing. Make one from the Finds page and tick the finds that belong on it, or add an option to a placeholder. Pick one and it's settled.
+- **Shortlists** compare options for one thing. Make one from the Finds page and tick the finds that belong on it, or add an option to a placeholder. Choose one, bought or not, and the shortlist folds into it; **Keep looking** opens it again. A product's own page can put it on a shortlist too.
 - **Notes** are for why something caught your eye. They show in the list, beside how long ago you saved it.
 - **Reviews and links** on anything's page keep YouTube videos and articles worth coming back to. Paste a link; a video brings its own picture, title and channel.
-- **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them.
+- **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them. A shortlist holds one place in a kit, and whichever option you choose stands in it. A find that joins a shortlist hands over its place.
 - **Owned** is everything you've got, plus anything you add as already yours.
 - When you save something, Keepsake says if you already have one like it.
 - **Decided against** is everything you chose not to get, with your reason if you gave one. It keeps its notes and prices, and Keepsake reminds you if you save it again. It's listed at the bottom of Finds. **Remove**, on the other hand, deletes something for good.

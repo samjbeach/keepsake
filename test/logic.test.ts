@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lowest, spanAt, spans, ticks, usual } from '../lib/graph.ts';
-import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass, setOptions } from '../lib/actions.ts';
+import { choose, convert, discard, have, intoProject, kitLine, outOfProject, pass, record, reopen, setInKit, unhave, unpass, setOptions } from '../lib/actions.ts';
 import { applyReadings, dueOffers, miss, readPrices } from '../lib/check.ts';
 import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
@@ -10,7 +10,7 @@ import { byHand, newItem, newKit, newProject, type Data, type Offer, type Point 
 import { linkSource, linkTitle, thumbnail, tidyLink, videoId } from '../lib/links.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
 import { readBackup, type Batch } from '../lib/store.ts';
-import { buildWorld, sameKind, sameThing, search, sortThings, isShortlist } from '../lib/things.ts';
+import { buildWorld, sameKind, sameThing, search, sortThings, isShortlist, allTags, hasTag, type Thing } from '../lib/things.ts';
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
 const pt = (price: number, days = 0, more: Partial<Point> = {}): Point => ({ id: crypto.randomUUID(), price, currency: 'AUD', shipping: 0, audRate: 1, at: daysAgo(days), source: 'manual', ...more });
@@ -37,7 +37,33 @@ test('a project is a placeholder, then a choice, then yours', () => {
   assert.equal(w.kits[0].complete, true); assert.deepEqual(w.owned.map(t => t.name), ['BeFree']); assert.equal(w.open.length, 0);
   assert.equal(w.things.get(filter.id)!.chosen!.name, 'BeFree');
   d = apply(d, unhave(d, w.things.get(b.id)!)); w = buildWorld(d);
-  assert.equal(w.things.get(filter.id)!.state, 'deciding'); assert.equal(w.owned.length, 0);
+  assert.deepEqual([w.things.get(filter.id)!.state, w.owned.length, w.open.map(t => t.name)], ['want', 0, ['BeFree']], 'it’s still the one you chose');
+  d = apply(d, reopen(d, w.things.get(filter.id)!)); assert.equal(buildWorld(d).things.get(filter.id)!.state, 'deciding');
+  d = apply(d, have(d, [buildWorld(d).things.get(b.id)!])); d = apply(d, reopen(d, buildWorld(d).things.get(filter.id)!)); w = buildWorld(d); assert.deepEqual([w.owned.length, w.open.map(t => t.name)], [0, ['Water filter']], 'looking again takes it back out of Owned');
+});
+
+test('choosing an option without buying it', () => {
+  const url = (n: string) => `https://${n}.com.au/p`, p = newProject({ name: 'Tent', tags: ['camping'] }), other = newProject({ name: 'Shelter' }), of = (name: string, price: number) => newItem({ name, projectId: p.id, offers: [{ ...shop(name, pt(price, 9)), url: url(name.toLowerCase()) }] });
+  const a = of('Alto', 600), b = of('Bora', 400), kits = [newKit({ name: 'Hike', lines: [p.id] }), newKit({ name: 'Drive', lines: [a.id, p.id] })];
+  const start = data({ items: [a, b], projects: [p, other], kits }); let d = start; const at = (id: string) => buildWorld(d).things.get(id)!, open = () => buildWorld(d).open.map(t => t.name).sort(), hike = () => buildWorld(d).kits.find(k => k.kit.name === 'Hike')!;
+  assert.deepEqual([open(), hike().cost], [['Shelter', 'Tent'], 400]);
+  d = apply(d, choose(d, at(a.id))); const chosen = d;
+  assert.deepEqual([open(), at(p.id).state, at(p.id).chosen!.name, buildWorld(d).owned.length], [['Alto', 'Shelter'], 'want', 'Alto', 0], 'the shortlist folds into it');
+  assert.deepEqual([hike().cost, hike().missing.map(t => t.chosen?.name), hike().complete], [600, ['Alto'], false], 'it stands in the shortlist’s place, at its own price'); assert.deepEqual(d.kits.find(k => k.name === 'Drive')!.lines, [p.id], 'one place, not two');
+  assert.deepEqual(at(a.id).kits.map(k => k.name).sort(), ['Drive', 'Hike']); assert.deepEqual(at(b.id).kits, []); assert.deepEqual(dueOffers(buildWorld(d), { force: true }).map(o => o.item), [a.id], 'the others aren’t checked');
+  assert.deepEqual([hasTag(at(a.id), 'camping'), allTags(buildWorld(d).open)], [true, ['camping']], 'it’s found under the shortlist’s tags');
+  // Getting it from the kit, or getting another one after all.
+  d = apply(chosen, have(chosen, [at(p.id)])); assert.deepEqual([hike().complete, buildWorld(d).owned.map(t => t.name)], [true, ['Alto']]);
+  d = apply(chosen, have(chosen, [buildWorld(chosen).things.get(b.id)!])); assert.deepEqual([at(p.id).chosen!.name, hike().complete, open()], ['Bora', true, ['Shelter']]);
+  // Changing your mind keeps the kit's place, however you do it.
+  for (const [how, batch] of Object.entries({ 'keep looking': (x: Data, w: Map<string, Thing>) => reopen(x, w.get(p.id)!), 'take it off': (x: Data) => outOfProject(x, a.id), 'move it': (x: Data) => intoProject(x, [a.id], other), 'turn it down': (x: Data, w: Map<string, Thing>) => pass(x, [w.get(a.id)!]) })) {
+    d = apply(chosen, batch(chosen, buildWorld(chosen).things)); assert.deepEqual([at(p.id).state, at(p.id).chosen, hike().lines.map(t => t.name)], ['deciding', undefined, ['Tent']], how);
+  }
+  assert.equal(at(p.id).passed.length, 1); d = apply(d, unpass(d, at(a.id))); assert.equal(at(p.id).state, 'deciding', 'considering it again doesn’t choose it');
+  // Removing the shortlist leaves the choice in its place. A choice goes into a new kit as its shortlist.
+  assert.ok(discard(chosen, [buildWorld(chosen).things.get(p.id)!]).kits!.every(k => k.lines.join() === a.id)); assert.deepEqual([kitLine(chosen, a.id), kitLine(start, a.id)], [p.id, a.id]);
+  // Turning down the whole shortlist, or getting something else, isn't a choice.
+  d = apply(chosen, { projects: [{ ...chosen.projects.find(x => x.id === p.id)!, haveAt: daysAgo(0) }] }); assert.deepEqual([at(p.id).state, at(p.id).chosen, buildWorld(d).owned.map(t => t.name)], ['have', undefined, ['Tent']]);
 });
 
 test('one thing fills its place in every kit', () => {

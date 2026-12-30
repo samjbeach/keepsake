@@ -5,7 +5,7 @@ import { byHand, lastSeen, latest, type Data, type Item, type Kit, type Link, ty
 import { TINTS, matchPicture, picture } from './pictures.ts';
 import { pointAud, type Rates } from './pricing.ts';
 
-/** have: yours. want: a product you like. deciding: a project with options. gap: a placeholder. passed: decided against. */
+/** have: yours. want: a product you like. deciding: a project with options. gap: a placeholder. A project you've chosen from is whatever its choice is. passed: decided against. */
 export type State = 'have' | 'want' | 'deciding' | 'gap' | 'passed';
 export type Step = { at: string; total: number; shop: string };
 export type Best = { offer: Offer; total: number; estimated: boolean };
@@ -15,7 +15,7 @@ export type Thing = {
   item?: Item; project?: Project;
   /** For a product being compared, the project it belongs to. */
   of?: Project;
-  /** For a project: its options, pinned first and then cheapest first, and the one you got. */
+  /** For a project: its options, pinned first and then cheapest first, and the one you chose, whether or not it's yours yet. */
   options: Thing[]; chosen?: Thing;
   /** For a project: options you decided against. They aren't in options. */
   passed: Thing[];
@@ -35,7 +35,7 @@ export type Thing = {
 export type KitView = { kit: Kit; lines: Thing[]; missing: Thing[]; ready: number; complete: boolean; cost: number; unpriced: number };
 export type World = {
   things: Map<string, Thing>; kits: KitView[];
-  /** What the Finds list shows: everything not yet yours, with options folded into their projects. */
+  /** What the Finds list shows: everything not yet yours. Options are folded into their project, or the project into the one you chose. */
   open: Thing[]; owned: Thing[];
   /** Decided against, latest first. */
   passed: Thing[];
@@ -47,6 +47,9 @@ const total = (offer: Offer, rates: Rates, at?: string) => {
   const point = at ? offer.history.filter(p => p.at <= at).at(-1) : latest(offer);
   return point ? pointAud(point, rates) : null;
 };
+
+/** An option that isn't being considered any more, because its project is settled or another was chosen. */
+export const isOut = (t: Thing, list?: Thing) => !!list && (list.state === 'have' || list.state === 'passed' || (!!list.chosen && list.chosen.id !== t.id));
 
 export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): World {
   const things = new Map<string, Thing>(), projects = new Map(data.projects.map(p => [p.id, p])), open: Thing[] = [], owned: Thing[] = [], passed: Thing[] = [];
@@ -71,7 +74,7 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
   for (const project of data.projects) {
     const all = data.items.filter(i => i.projectId === project.id).map(i => things.get(i.id)!), against = all.filter(o => o.state === 'passed');
     const options = all.filter(o => o.state !== 'passed').sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.price ?? Infinity) - (b.price ?? Infinity) || 0);
-    const undecided = options.filter(o => o.state !== 'have'), prices = undecided.flatMap(o => o.price ?? []).sort((a, b) => a - b);
+    const undecided = options.filter(o => o.state !== 'have'), cheapest = (list: Thing[]) => list.flatMap(o => o.price ?? []).sort((a, b) => a - b);
     // Options that share a drawing get a colour each, so they can be told apart.
     const seen = new Map<string, number>();
     for (const o of [...options].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
@@ -80,18 +83,20 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
       if (n && !o.tint) o.tint = SHADES[(n - 1) % SHADES.length];
     }
     // Before kits, an option could be bought without closing its project. If nothing else is left to choose, that settled it.
-    const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
+    const pick = options.find(o => o.id === project.chosenId), got = pick?.state === 'have' ? pick : options.length && !undecided.length ? options[0] : undefined;
+    const chosen = got ?? (project.haveAt || project.passedAt ? undefined : pick), left = chosen && !got ? [chosen] : undecided;
     things.set(project.id, {
-      id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, links: project.links, pinned: project.pinned, createdAt: project.createdAt, project,
-      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, low: undecided.reduce<number | null>((low, o) => o.low == null ? low : Math.min(low ?? o.low, o.low), null), prices, unpriced: false, steps: [], seen: '', byHand: chosen || project.haveAt || project.passedAt ? [] : undecided.flatMap(o => o.byHand),
+      id: project.id, name: project.name, state: got || project.haveAt ? 'have' : project.passedAt ? 'passed' : chosen ? 'want' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, links: project.links, pinned: project.pinned, createdAt: project.createdAt, project,
+      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: cheapest(left)[0] ?? null, low: left.reduce<number | null>((low, o) => o.low == null ? low : Math.min(low ?? o.low, o.low), null), prices: cheapest(left), unpriced: false, steps: [], seen: '', byHand: got || project.haveAt || project.passedAt ? [] : left.flatMap(o => o.byHand),
       kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
     });
   }
   for (const thing of things.values()) {
-    if (thing.of && ['have', 'passed'].includes(things.get(thing.of.id)!.state)) thing.byHand = []; // Its project is settled.
+    const list = thing.of && things.get(thing.of.id);
+    if (isOut(thing, list)) thing.byHand = [];
     if (thing.state === 'have') { if (!thing.chosen) owned.push(thing); }
     else if (thing.state === 'passed') passed.push(thing);
-    else if (!thing.of) open.push(thing);
+    else if (thing.project ? !thing.chosen : !list || list.chosen === thing) open.push(thing);
   }
   const byNew = (a: Thing, b: Thing) => b.createdAt.localeCompare(a.createdAt);
   const kits = data.kits.map(kit => {
@@ -124,8 +129,15 @@ export function sortThings(list: Thing[], sort: Sort) {
 }
 /** Something you're choosing between options for, even if there are none on it right now. Any other gap is a placeholder. */
 export const isShortlist = (t: Thing) => t.state === 'deciding' || (t.state === 'gap' && (t.project!.shortlist || t.passed.length > 0));
-export const allTags = (list: Thing[]) => [...new Set(list.flatMap(t => [...t.tags, ...t.options.flatMap(o => o.tags)]))].sort();
-export const hasTag = (thing: Thing, tag: string) => !tag || thing.tags.includes(tag) || thing.options.some(o => o.tags.includes(tag));
+/** Where something could be compared: every shortlist, and a few placeholders, with whatever sounds like it first. */
+export function placesFor(world: World, t: Named): Thing[] {
+  return world.open.filter(o => o.project).map(o => ({ o, n: alike(t, o) * 2 + Number(!!t.picture && o.picture === t.picture) }))
+    .sort((a, b) => b.n - a.n || Number(isShortlist(b.o)) - Number(isShortlist(a.o))).filter(({ o, n }, i) => isShortlist(o) || n > 0 || i < 8).map(({ o }) => o);
+}
+/** The one you chose stands in for its shortlist, so it's found under the shortlist's tags too. */
+const tagsOf = (t: Thing) => [...t.tags, ...t.options.flatMap(o => o.tags), ...(t.of?.chosenId === t.id ? t.of.tags : [])];
+export const allTags = (list: Thing[]) => [...new Set(list.flatMap(tagsOf))].sort();
+export const hasTag = (thing: Thing, tag: string) => !tag || tagsOf(thing).includes(tag);
 export function search(things: Iterable<Thing>, query: string) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return !terms.length ? [] : [...things].filter(t => {

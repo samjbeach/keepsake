@@ -32,7 +32,7 @@ export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it
 /**
  * Something described by name rather than by product: "water filter".
  * With no options it is a placeholder. With options (items whose projectId points here)
- * it is a shortlist, which is what the app calls a project. It counts as owned once an option is chosen, or once
+ * it is a shortlist, which is what the app calls a project. Choosing an option folds it into that one. It counts as owned once the chosen one is yours, or once
  * haveAt is set because you simply have one.
  */
 export const projectSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(80, 'Keep the name to 80 characters.'), notes: z.string().max(4000).default(''), tags, pinned: z.boolean().default(false), haveAt: when.nullish(), chosenId: id.nullish(), /** Made as a shortlist, so it stays one while there's nothing on it. */ shortlist: z.boolean().default(false), passedAt, passedWhy, links, art, tint });

@@ -82,7 +82,7 @@ const checks = {
     await row(page, 'Water filter').locator('.op').click(); await settle(page);
     await button(sheet(page), 'Hike').click();
     for (const name of ['Sawyer Squeeze', 'Katadyn BeFree']) { await sheet(page).getByLabel('Add an option by name or link').fill(name); await button(sheet(page), 'Add').click(); await sheet(page).locator('.opt', { hasText: name }).waitFor(); }
-    await sheet(page).locator('.opt', { hasText: 'Katadyn' }).getByRole('button', { name: 'Got this one' }).click(); await toast(page, 'Got it');
+    await sheet(page).locator('.opt', { hasText: 'Katadyn' }).locator('.to').click(); await settle(page); await button(sheet(page), 'Got it').click(); await toast(page, 'Got it');
     let d = await read(page); const filter = d.projects.find(p => p.name === 'Water filter');
     assert.equal(filter.chosenId, d.items.find(i => i.name.startsWith('Katadyn')).id); assert.ok(d.items.find(i => i.name.startsWith('Katadyn')).archivedAt);
     assert.equal(await row(page, 'Water filter').count(), 0);
@@ -246,6 +246,30 @@ const checks = {
     assert.equal(strip(await read(page)), strip(was));
     const v1 = join(mkdtempSync(join(tmpdir(), 'keepsake-')), 'v1.json'); writeFileSync(v1, JSON.stringify({ format: 'keepsake', version: 1, exportedAt: now(), ...sample() }));
     await settle(page); await button(page, 'Settings and backup').click(); await settle(page); await page.setInputFiles('input[type=file]', v1); await button(sheet(page), 'Replace everything').click(); await toast(page, 'Restored 8 things'); assert.equal((await read(page)).kits.length, 0);
+  },
+
+  async 'choosing from a shortlist without buying'({ page, start }) {
+    await start(withKits()); const opt = name => sheet(page).locator('.opt', { hasText: name }), list = async () => (await read(page)).projects.find(p => p.name === 'Camp mattress');
+    await row(page, 'Camp mattress').locator('.op').click(); await settle(page); assert.equal(await sheet(page).getByRole('button', { name: 'Got this one' }).count(), 0); await opt('Exped').getByRole('button', { name: 'Choose this one' }).click(); await toast(page, 'You chose Exped MegaMat for Camp mattress'); await settle(page);
+    // It's an ordinary find now, and stands in the shortlist's place in its kits.
+    assert.equal(await row(page, 'Camp mattress').count(), 0); assert.match(await row(page, 'Exped MegaMat').innerText(), /in 2 kits[\s\S]*\$429/); assert.equal((await read(page)).items.find(i => i.name === 'Exped MegaMat').archivedAt, null);
+    await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page); assert.match(await page.locator('#scr').innerText(), /About \$429 to go[\s\S]*Exped MegaMat\s*Camp mattress, chosen/);
+    await page.getByRole('button', { name: 'Got Exped MegaMat' }).click(); await toast(page, 'Hike is complete'); await button(page, 'Undo').click(); await until(async () => /to go/.test(await page.locator('#scr').innerText()), 'and back');
+    // The shortlist is a tap away, with everything on it.
+    await row(page, 'Exped MegaMat').locator('.op').click(); await settle(page); await button(sheet(page), 'Chosen from 2 options for Camp mattress').click(); await settle(page); assert.match(await sheet(page).innerText(), /You chose Exped MegaMat/); assert.match(await sheet(page).locator('.opt').first().innerText(), /Your choice/); assert.equal(await sheet(page).getByLabel('Add an option by name or link').count(), 0);
+    await button(sheet(page), 'Keep looking').click(); await until(async () => (await list()).chosenId === null, 'it is open again'); await sheet(page).getByLabel('Add an option by name or link').waitFor(); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page); assert.match(await page.locator('#scr').innerText(), /Camp mattress\s*2 options/i);
+    // From an option's own page, and then deciding against it.
+    await row(page, 'Camp mattress').locator('.op').click(); await settle(page); await opt('Ether').locator('.to').click(); await settle(page); await button(sheet(page), 'Choose this one').click(); await toast(page, 'You chose Ether Light'); await settle(page); await row(page, 'Ether Light').locator('.op').click(); await settle(page); await button(sheet(page), 'Decided against').click(); await settle(page); await sheet(page).locator('.sf button').click(); await toast(page, 'Decided against Ether Light. Camp mattress is open again'); assert.equal((await list()).chosenId, null);
+  },
+
+  async 'putting a product on a shortlist from its page'({ page, start }) {
+    await start(withKits()); const chips = () => sheet(page).getByRole('group', { name: 'Shortlist' }), jet = async () => { const d = await read(page), i = d.items.find(i => i.name.startsWith('Jetboil')); return d.projects.find(p => p.id === i.projectId)?.name ?? ''; }, drive = async () => { const d = await read(page); return d.kits.find(k => k.name === 'Drive').lines.map(id => [...d.items, ...d.projects].find(x => x.id === id).name); };
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page); assert.equal(await chips().locator('[aria-pressed=true]').count(), 0);
+    await button(chips(), 'Camp mattress').click(); await toast(page, 'On Camp mattress now, which takes its place in Drive'); assert.equal(await jet(), 'Camp mattress'); assert.deepEqual(await drive(), ['Petzl Headlamp', 'Camp mattress']); assert.match(await sheet(page).innerText(), /An option for Camp mattress[\s\S]*Camp mattress is in 2 kits\. Whichever you choose takes that place\./);
+    await button(page, 'Undo').click(); await until(async () => await jet() === '', 'undone'); assert.deepEqual(await drive(), ['Petzl Headlamp', 'Camp mattress', 'Jetboil MiniMo']);
+    await button(chips(), 'Camp mattress').click(); await until(async () => await jet() === 'Camp mattress', 'on it'); await button(chips(), 'Water filter').click(); await until(async () => await jet() === 'Water filter', 'moved'); await button(chips(), 'Water filter').click(); await toast(page, 'Jetboil MiniMo is off Water filter'); assert.equal(await jet(), '');
+    // A new one, starting with this.
+    await button(chips(), 'New shortlist').click(); await settle(page); assert.equal(await sheet(page).locator('.rw [aria-pressed=true]').count(), 1); await sheet(page).getByLabel('What are you choosing?').fill('Stove'); await button(sheet(page), 'Create').click(); await toast(page, 'Stove is ready'); await settle(page); assert.match(await sheet(page).innerText(), /^Stove[\s\S]*Jetboil MiniMo/); assert.equal(await jet(), 'Stove'); await page.keyboard.press('Escape'); await settle(page); await row(page, 'Stove').waitFor();
   },
 
   async 'shortlists, made and changed from the main page'({ page, start }) {
