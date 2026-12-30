@@ -48,12 +48,17 @@ export function useSelect(id: string) {
   return { selecting: !!selected, on, toggle, hold };
 }
 
-/** Marks a price Keepsake can't check for you. It stands out only once the last one is over a week old. */
-export function ByHand({ thing: t }: { thing: Thing }) {
+/** The prices only you can check, by the one seen longest ago. Nothing without a relay, when that's all of them. */
+export function useByHand(t: Thing) {
   const { canRead } = useApp();
   if (!canRead || !t.byHand.length) return null;
-  const seen = t.byHand.map(lastSeen).sort()[0], recent = !!seen && Date.now() - Date.parse(seen) < 7 * 864e5;
-  return <small className={`by ${recent ? '' : 'due'}`}><Icon name="flag"/>{recent ? `Price from ${age(seen)}` : 'Check price yourself'}</small>;
+  const seen = t.byHand.map(lastSeen).sort()[0];
+  return { seen, recent: !!seen && Date.now() - Date.parse(seen) < 7 * 864e5 };
+}
+/** Only a mark, coloured once the price is over a week old. What it means is on the thing's own page. */
+export function Flag({ thing }: { thing: Thing }) {
+  const hand = useByHand(thing);
+  return hand && <span className={`flag ${hand.recent ? '' : 'due'}`} role="img" aria-label={hand.recent ? `Price from ${age(hand.seen)}` : 'Check price yourself'}><Icon name="flag"/></span>;
 }
 
 function about(t: Thing, inKit: boolean) {
@@ -73,8 +78,8 @@ export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; 
   return <div className="rw" data-g={t.id}>
     <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
       <Tile thing={t}/>
-      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}{saved && <>, <i>{saved}</i></>}</span><ByHand thing={t}/></span>
-      {price != null && <span className="pr num">{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}{t.low != null && <small>lowest {aud(t.low)}</small>}</span>}
+      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}{saved && <>, <i>{saved}</i></>}</span></span>
+      {price != null ? <span className="pr num"><span className="now"><Flag thing={t}/>{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}</span>{t.low != null && <small>lowest {aud(t.low)}</small>}</span> : <span className="pr"><Flag thing={t}/></span>}
     </button>
     {picking ? <span className={`ck box ${on ? 'on' : ''}`} onClick={toggle}><i><Icon name="ok"/></i></span> : inKit && <Check thing={t}/>}
   </div>;

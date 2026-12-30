@@ -203,19 +203,22 @@ const checks = {
   },
 
   async 'flags prices only you can check'({ page, start, url }) {
-    const typed = (...a) => { const o = shop(...a); o.history.forEach(p => { p.source = 'manual'; }); return o; }, flag = name => row(page, name).locator('.by'), mats = project('Mats');
+    const typed = (...a) => { const o = shop(...a); o.history.forEach(p => { p.source = 'manual'; }); return o; }, flag = name => row(page, name).locator('.flag'), mats = project('Mats');
     shopsFor(url, link => link.includes('blocked') ? new Response('no', { status: 403 }) : new Response(`<title>Good</title><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Good', offers: { '@type': 'Offer', price: 50, priceCurrency: 'AUD' } })}</script>`, { headers: { 'content-type': 'text/html' } })); await useRelay(page, url);
     const market = typed('Market', 'https://x.com.au/', [30, 20]); market.url = '';
     await start({ projects: [mats], items: [item('Good', { offers: [typed('Fine', 'https://www.fine.com.au/a', [50, 20])] }), item('Stove', { offers: [typed('Blocked', 'https://www.blocked.com.au/a', [100, 20])] }), item('Unpriced', { offers: [typed('Blocked', 'https://www.blocked.com.au/b')] }), item('Stall', { offers: [market] }), item('Thin mat', { projectId: mats.id, offers: [typed('Blocked', 'https://www.blocked.com.au/c', [80, 20])] })] });
-    assert.equal(await page.locator('.by').count(), 0, 'without a relay every price is yours to check, so none stands out');
+    const tall = () => page.locator('#scr .rw').evaluateAll(rows => rows.map(r => [r.querySelector('b').textContent, r.offsetHeight]).sort()), before = await tall();
+    assert.equal(await page.locator('.flag').count(), 0, 'without a relay every price is yours to check, so none stands out');
     await page.evaluate(() => localStorage.setItem('keepsake.import.v1', JSON.stringify({ endpoint: 'https://relay.workers.dev/', key: 'a-long-enough-secret' }))); await page.reload();
-    for (const n of ['Stove', 'Unpriced', 'Stall', 'Mats']) { await flag(n).waitFor(); assert.equal(await flag(n).innerText(), 'Check price yourself', n); } assert.equal(await flag('Good').count(), 0);
-    await row(page, 'Mats').locator('.op').click(); await settle(page); assert.match(await sheet(page).locator('.opt').innerText(), /Check price yourself/); await page.keyboard.press('Escape'); await settle(page);
-    await row(page, 'Stall').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Check this one yourself\. It has no link to read\./); await page.keyboard.press('Escape'); await settle(page);
-    await row(page, 'Stove').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Check this one yourself\. The shop blocked the relay \(403\)\./);
-    await button(sheet(page), 'Update').click(); await settle(page); await button(sheet(page), 'Save').click(); await settle(page); await page.keyboard.press('Escape'); await settle(page); assert.equal(await flag('Stove').innerText(), 'Price from today', 'quiet once you’ve looked, even at the same price'); assert.equal(await page.locator('#scr .by.due').count(), 3);
+    for (const n of ['Stove', 'Unpriced', 'Stall', 'Mats']) { await flag(n).waitFor(); assert.equal(await flag(n).getAttribute('aria-label'), 'Check price yourself', n); assert.equal(await flag(n).innerText(), '', 'no words in the list'); } assert.equal(await flag('Good').count(), 0);
+    assert.deepEqual(await tall(), before, 'a flag never makes a row taller');
+    await row(page, 'Mats').locator('.op').click(); await settle(page); assert.equal(await sheet(page).locator('.opt .flag.due').count(), 1); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Stall').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Keepsake can’t check Market for you\. The price is from 3 weeks ago\.[\s\S]*There’s no link to read\./); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Unpriced').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Keepsake can’t check Blocked for you\. There’s no price yet\./); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Stove').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Keepsake can’t check Blocked for you[\s\S]*The shop blocked the relay \(403\)\./);
+    await button(sheet(page), 'Update').click(); await settle(page); await button(sheet(page), 'Save').click(); await settle(page); await page.keyboard.press('Escape'); await settle(page); assert.equal(await flag('Stove').getAttribute('aria-label'), 'Price from today', 'quiet once you’ve looked, even at the same price'); assert.equal(await page.locator('#scr .flag.due').count(), 3);
     // Known straight away for something new.
-    await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('https://www.blocked.com.au/new-kettle'); await until(async () => /The shop blocked the relay/.test(await sheet(page).innerText()), 'it says why'); await button(sheet(page), 'Save find').click(); await toast(page, 'saved'); await settle(page); assert.equal(await flag('New kettle').innerText(), 'Check price yourself');
+    await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('https://www.blocked.com.au/new-kettle'); await until(async () => /The shop blocked the relay/.test(await sheet(page).innerText()), 'it says why'); await button(sheet(page), 'Save find').click(); await toast(page, 'saved'); await settle(page); assert.equal(await flag('New kettle').getAttribute('aria-label'), 'Check price yourself');
   },
 
   async 'awkward shop pages'({ page, start, url }) {

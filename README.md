@@ -49,7 +49,7 @@ A browser can't read another website's pages itself, so this uses a tiny relay y
    - `ALLOWED_ORIGIN`, type **Text**: `https://<your-username>.github.io`
 4. In Keepsake, open **Settings**, enter the Worker's address (`https://keepsake-import.<your-subdomain>.workers.dev`) and the key, then choose **Save**. It checks your saved links straight away.
 
-The key stays on your phone and in the Worker, never in this repository. Some shops block automated reads, and their prices still need typing in. Those are flagged in every list: **Check price yourself** when the last price is over a week old, and a quieter "Price from 3 days ago" until then. The thing's own page says which shop it is and why. After looking, choose **Update** and save, even if the price is the same. A price that comes back in another currency, or at less than a quarter or more than four times the last one, is treated as a misread and isn't recorded.
+The key stays on your phone and in the Worker, never in this repository. Some shops block automated reads, and their prices still need typing in. Those get a small flag beside the price, which turns amber once the price is over a week old. The thing's own page says which shop it is and why. After looking, choose **Update** and save, even if the price is the same. A price that comes back in another currency, or at less than a quarter or more than four times the last one, is treated as a misread and isn't recorded.
 
 ## Good to know
 

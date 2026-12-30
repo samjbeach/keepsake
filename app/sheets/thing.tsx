@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { Tile, useLook } from '@/components/picture';
-import { ByHand, Row, useGot } from '@/components/row';
+import { Flag, Row, useByHand, useGot } from '@/components/row';
 import { convert, discard, have, intoProject, patch, unhave, unpass } from '@/lib/actions';
 import { age, ago, count, day, findLink } from '@/lib/format';
 import { spans, usual } from '@/lib/graph';
@@ -51,13 +51,19 @@ function Similar({ thing: t }: { thing: Thing }) {
   return first ? <button className="tb" onClick={() => push({ k: 'thing', id: first.id })}>You already have {first.name}{mine.length > 1 && ` and ${count(mine.length - 1, 'other')} like this`}</button> : null;
 }
 
+/** What the flag in the lists means for this one. Why it can't be read is beside the shop. */
+function CheckIt({ thing: t }: { thing: Thing }) {
+  const hand = useByHand(t), shops = [...new Set(t.byHand.map(o => o.shop))];
+  return hand && <p className={`by ${hand.recent ? '' : 'due'}`}><Icon name="flag"/><span>Keepsake can’t check {shops.length > 1 ? `${shops.slice(0, -1).join(', ')} or ${shops.at(-1)}` : shops[0]} for you. {hand.seen ? `The price is from ${age(hand.seen)}.` : 'There’s no price yet.'}</span></p>;
+}
+
 function Shops({ thing }: { thing: Thing }) {
   const { push, rates, canRead, checking, checkPrices } = useApp(), item = thing.item!, records = item.offers.flatMap(o => o.history.map(p => ({ ...p, shop: o.shop }))).sort((a, b) => b.at.localeCompare(a.at));
   const rows = item.offers.map(offer => { const point = latest(offer); return { offer, point, cost: point ? pointAud(point, rates) : null }; }).sort((a, b) => (a.cost?.total ?? Infinity) - (b.cost?.total ?? Infinity));
   return <>
     <div className="sec"><h3>Shops</h3><span className="inl" style={{ padding: 0 }}>{canRead && thing.state === 'want' && item.offers.some(o => o.url) && <button className="sm" style={{ height: 42 }} disabled={checking} onClick={() => void checkPrices(thing.id)}>{checking ? 'Checking' : 'Check now'}</button>}<button className="sm" style={{ height: 42 }} onClick={() => push({ k: 'shop', id: thing.id })}>Add a shop</button></span></div>
     {rows.map(({ offer, point, cost }) => <div className="shop" key={offer.id}>
-      <span className="n">{offer.url ? <a href={offer.url} target="_blank" rel="noopener noreferrer">{offer.shop}</a> : offer.shop}<small>{[!point ? 'No price yet' : `Checked ${ago(offer.checkedAt ?? point.at)}`, point && point.currency !== 'AUD' && money(point.price, point.currency), point?.shipping ? `with ${point.currency === 'AUD' ? aud(point.shipping) : money(point.shipping, point.currency)} shipping` : ''].filter(Boolean).join(', ')}</small>{canRead && thing.byHand.includes(offer) && <small className="by"><Icon name="flag"/><span>Check this one yourself. {offer.missed?.why ?? 'It has no link to read.'}</span></small>}</span>
+      <span className="n">{offer.url ? <a href={offer.url} target="_blank" rel="noopener noreferrer">{offer.shop}</a> : offer.shop}<small>{[!point ? 'No price yet' : `Checked ${ago(offer.checkedAt ?? point.at)}`, point && point.currency !== 'AUD' && money(point.price, point.currency), point?.shipping ? `with ${point.currency === 'AUD' ? aud(point.shipping) : money(point.shipping, point.currency)} shipping` : ''].filter(Boolean).join(', ')}</small>{canRead && thing.byHand.includes(offer) && <small className="by"><Icon name="flag"/><span>{offer.missed?.why ?? 'There’s no link to read.'}</span></small>}</span>
       {cost ? <b className="num">{cost.estimated && '≈ '}{aud(cost.total)}</b> : point && <span className="bad">Rate needed</span>}
       <button className="sm" onClick={() => push({ k: 'shop', id: thing.id, offer: offer.id })}>{point ? 'Update' : 'Add price'}</button>
     </div>)}
@@ -75,6 +81,7 @@ function Product({ thing: t }: { thing: Thing }) {
     {!owned && !against && !settled && <Similar thing={t}/>}
     <Notes thing={t}/>
     {!owned && !against && t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b></div><p className="mut">{usual(spans(t.steps), t.seen)}</p><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
+    <CheckIt thing={t}/>
     <Shops thing={t}/>
     {!against && (!project || project.chosen?.id === t.id) && <KitChips thing={t}/>}
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>Move back to finds</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>Got it</button></>}</div></>;
@@ -111,7 +118,7 @@ function Option({ option: o, chosen, shut }: { option: Thing; chosen: boolean; s
   const { push } = useApp(), got = useGot(), look = useLook(o, 'photo');
   const shop = (o.best?.offer ?? o.item!.offers[0])?.shop;
   return <div className="opt"><button className="to" onClick={() => push({ k: 'thing', id: o.id })}><span className={`im ${look.photo ? 'photo' : ''}`}>{look.node}</span><h3>{o.pinned && <Icon name="pin" className="pin"/>}{o.name}</h3></button>
-    <span className="big num">{o.price != null ? <>{o.best!.estimated && '≈ '}{aud(o.price)}<small>lowest {aud(o.low!)}</small></> : 'No price'}</span>{shop && <span className="at">{shop}</span>}<ByHand thing={o}/><p>{o.notes}</p>
+    <span className="big num">{o.price != null ? <>{o.best!.estimated && '≈ '}{aud(o.price)}<Flag thing={o}/><small>lowest {aud(o.low!)}</small></> : <>No price<Flag thing={o}/></>}</span>{shop && <span className="at">{shop}</span>}<p>{o.notes}</p>
     {chosen ? <span className="sm" style={{ display: 'grid', placeItems: 'center' }}>You got this</span> : shut ? null : o.state === 'have' ? <Choose option={o}/> : <button className="sm" onClick={() => got(o)}>Got this one</button>}</div>;
 }
 /** An option you already owned before the project was settled. */
