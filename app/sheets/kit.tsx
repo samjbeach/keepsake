@@ -9,7 +9,7 @@ import { GROUNDS } from '../kits';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { useDraft } from './parts';
 
-const status = (t: Thing) => t.state === 'have' ? 'Have' : t.state === 'deciding' ? count(t.options.length, 'option') : t.state === 'gap' ? 'Placeholder' : 'On your list';
+const status = (t: Thing) => t.state === 'have' ? 'Have' : t.state === 'deciding' ? count(t.options.length, 'option') : t.state === 'gap' ? 'Placeholder' : 'In Finds';
 
 /** Search what's saved, or type something new. Taps are saved as you go. */
 export function PickSheet({ id }: { id: string }) {

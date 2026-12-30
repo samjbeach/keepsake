@@ -69,7 +69,7 @@ const checks = {
     const before = sample();
     await page.route('**/*.js', r => r.abort()); await page.goto(url); await fillV1(page, before); // before any of the app runs
     await page.unroute('**/*.js'); await page.reload(); await page.locator('h1').waitFor();
-    assert.equal(await h1(page), '2 finds have dropped in price');
+    assert.equal(await h1(page), 'What’s caught your eye');
     const after = await read(page);
     assert.equal(after.version, 2); assert.deepEqual(after.kits, []);
     for (const n of ['items', 'projects']) for (const was of before[n]) assert.deepEqual(after[n].find(x => x.id === was.id), was, `${was.name} is untouched`);
@@ -102,18 +102,21 @@ const checks = {
     await button(page, 'Search').click(); await settle(page); await sheet(page).getByLabel('Search everything').fill('heavy'); assert.equal(await sheet(page).locator('.rw').count(), 1); await page.keyboard.press('Escape'); /* clears the search */ await page.keyboard.press('Escape'); await settle(page);
     await button(page, '1 thing you decided against').click(); await settle(page); await sheet(page).locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /You decided against this today/); assert.equal(await button(sheet(page), 'Got it').count(), 0);
     await button(sheet(page), 'Consider it again').click(); await until(async () => await button(sheet(page), 'Got it').count() === 1, 'it can be chosen again'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page); await row(page, 'Jetboil').waitFor();
-    // An option goes back to its project, which then lists it apart.
+  },
+
+  async 'decided against: an option, a whole project, several at once'({ page, start }) {
+    await start(withKits());
     await row(page, 'Camp mattress').locator('.op').click(); await settle(page); await sheet(page).locator('.opt .to', { hasText: 'Exped' }).click(); await settle(page); await button(sheet(page), 'Decided against').click(); await settle(page); await sheet(page).locator('.sf button').click(); await settle(page);
     assert.match(await sheet(page).innerText(), /1 option[\s\S]*Decided against\s*Exped MegaMat/); assert.equal(await page.locator('.opt').count(), 1);
     await button(sheet(page), 'Decided against all of them').click(); await settle(page); await sheet(page).locator('.sf button').click(); await settle(page); assert.equal(await row(page, 'Camp mattress').count(), 0); assert.ok((await read(page)).projects.find(p => p.name === 'Camp mattress').passedAt);
     await button(page, 'Undo').click(); await row(page, 'Camp mattress').waitFor();
     // Several at once.
-    await button(page, 'Select').click(); for (const n of ['Jetboil', 'Garmin']) await row(page, n).locator('.op').click(); await button(page, 'Next').click(); await settle(page); await button(sheet(page), 'Decided against these').click(); await settle(page); await sheet(page).locator('.sf button').click(); await toast(page, 'Decided against 2 things'); await settle(page); assert.equal(await page.locator('#bar.sel').count(), 0); await button(page, '3 things you decided against').waitFor();
+    await button(page, 'Select').click(); for (const n of ['Jetboil', 'Garmin']) await row(page, n).locator('.op').click(); await button(page, 'Next').click(); await settle(page); await button(sheet(page), 'Decided against these').click(); await settle(page); await sheet(page).locator('.sf button').click(); await toast(page, 'Decided against 2 things'); await settle(page); assert.equal(await page.locator('#bar.sel').count(), 0); await button(page, '3 things you decided against').waitFor(); assert.equal((await read(page)).items.filter(i => i.passedAt).length, 3);
   },
 
   async 'the last missing thing completes a kit'({ page, start }) {
     await start(withKits());
-    await button(page, 'Kits').click(); await settle(page); assert.equal(await h1(page), 'Hike is 1 thing short');
+    await button(page, 'Kits').click(); await settle(page); assert.equal(await h1(page), 'Your kits');
     await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page);
     assert.match(await page.locator('.hero p').innerText(), /2 of 3 here. About \$319 to go/);
     await button(page, 'Got Camp mattress').click(); await settle(page); assert.match(await sheet(page).innerText(), /Which one did you get\?/);
@@ -130,7 +133,7 @@ const checks = {
     await page.keyboard.press('Escape'); assert.equal(await sheet(page).locator('h2').innerText(), 'Details');
     await page.keyboard.press('Escape'); assert.match(await sheet(page).innerText(), /Jetboil MiniMo/);
     await page.keyboard.press('Escape'); assert.equal(await isOpen(page), false); await settle(page);
-    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.match(await h1(page), /short/); await page.goBack(); await settle(page); assert.match(await h1(page), /dropped|on your list/);
+    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.equal(await h1(page), 'Your kits'); await page.goBack(); await settle(page); assert.equal(await h1(page), 'What’s caught your eye');
   },
 
   async 'pulling a sheet down closes it and keeps what you typed'({ page, start }) {
@@ -209,7 +212,7 @@ const checks = {
     const strip = d => JSON.stringify(['items', 'projects', 'kits'].map(k => d[k].map(x => [x.id, x.name, x.projectId, x.lines, x.offers?.length]).sort()));
     const was = await read(page);
     await page.evaluate(() => new Promise(done => { const r = indexedDB.open('keepsake-wishlist'); r.onsuccess = () => { const db = r.result, t = db.transaction([...db.objectStoreNames], 'readwrite'); for (const n of db.objectStoreNames) t.objectStore(n).clear(); t.oncomplete = () => { db.close(); done(); }; }; }));
-    await page.reload(); await page.locator('h1').waitFor(); assert.equal(await h1(page), 'What are you after?');
+    await page.reload(); await page.locator('h1').waitFor(); assert.equal(await h1(page), 'What’s caught your eye?');
     await button(page, 'Restore a backup').click(); await settle(page); await page.setInputFiles('input[type=file]', file); await sheet(page).getByRole('alert').getByRole('button', { name: 'Restore' }).click(); await toast(page, 'Restored 8 things and 2 kits');
     assert.equal(strip(await read(page)), strip(was));
     const v1 = join(mkdtempSync(join(tmpdir(), 'keepsake-')), 'v1.json'); writeFileSync(v1, JSON.stringify({ format: 'keepsake', version: 1, exportedAt: now(), ...sample() }));
@@ -268,18 +271,10 @@ const checks = {
     await settle(page); await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('Gadget'); await button(sheet(page), 'Picture').click(); await sheet(page).getByLabel('Find a drawing').fill('drill'); await button(sheet(page), 'drill').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Gadget saved'); assert.equal((await read(page)).projects.find(p => p.name === 'Gadget').art, 'drill');
   },
 
-  async 'a price drop is big until seen, then small'({ page, start }) {
-    const typed = shop('Two', 'https://two.com.au/a', [100, 30], [70, 3]); typed.history[1].source = 'manual';
-    await start({ projects: [], items: [item('Stove', { offers: [shop('One', 'https://one.com.au/a', [100, 30], [80, 3])] }), item('Lamp', { offers: [shop('One', 'https://one.com.au/b', [100, 30], [90, 3])] }), item('Typed', { offers: [typed] })] });
-    const big = page.locator('.drop'), small = page.locator('.dip'), names = l => l.locator('h2, b').allInnerTexts();
-    assert.equal(await h1(page), '2 finds have dropped in price'); assert.deepEqual(await names(big), ['Stove', 'Lamp'], 'a price you typed isn’t announced');
-    await page.waitForTimeout(1900); assert.equal(await big.count(), 2, 'nothing shrinks while you look');
-    await page.reload(); await big.first().waitFor(); assert.deepEqual(await names(big), ['Lamp'], 'the second card was off screen, so it is still news'); assert.deepEqual(await names(small), ['Stove']); assert.match(await small.innerText(), /\$80, down \$20/);
-    await big.click(); await settle(page); await page.waitForTimeout(200); await page.keyboard.press('Escape'); await settle(page);
-    assert.equal(await big.count(), 0, 'opening it counts'); assert.equal(await small.count(), 2); assert.equal(await h1(page), '3 things on your list');
-    // A further drop is news again.
-    const d = await read(page), stove = d.items.find(i => i.name === 'Stove'); stove.offers[0].history.push({ ...stove.offers[0].history[1], id: uid(), price: 60, at: ago(0) });
-    await fill(page, { items: [stove] }); await page.reload(); await big.first().waitFor(); assert.deepEqual(await names(big), ['Stove']); assert.deepEqual(await names(small), ['Lamp']);
+  async 'a price drop is shown on the thing, not announced'({ page, start }) {
+    await start(sample()); assert.equal(await h1(page), 'What’s caught your eye'); assert.match(await row(page, 'Garmin').innerText(), /\$549\s*down \$100/);
+    const first = await page.locator('#scr').evaluate(e => [...e.children].map(c => c.className).slice(0, 4)); assert.deepEqual(first, ['top', 'chips', 'sec', 'rw'], 'nothing comes before the list');
+    await row(page, 'Garmin').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Down \$100 since/);
   },
 
   async 'a project says which shop is cheapest'({ page, start }) {
@@ -300,7 +295,7 @@ const checks = {
 
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
-    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.match(await h1(page), /dropped|on your list/); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
+    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.equal(await h1(page), 'What’s caught your eye'); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
     await row(page, 'Jetboil').locator('.op').click(); await settle(page); await button(sheet(page), 'Got it').click(); await toast(page, 'Got it');
   },
 };

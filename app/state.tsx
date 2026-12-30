@@ -141,16 +141,15 @@ export function AppState({ children }: { children: ReactNode }) {
     if (!due.length) return;
     running.current = true; setChecking(true);
     try {
-      const fresh = await getRates(), before = new Set(buildWorld(latest.current, fresh).drops.map(t => t.id));
+      const fresh = await getRates();
       const { readings, problem } = await readPrices(due, importProduct, e => e instanceof RelayError);
       let result = { items: [] as Data['items'], read: 0, missed: 0, why: [] as string[] };
       if (readings.length) await act(d => { result = applyReadings(d, readings, fresh); return { items: result.items }; });
       if (only !== '' && only !== 'all') { say(problem ? problem.message : result.why[0] ?? 'Prices are up to date'); return; }
       const summary: Summary = { at: new Date().toISOString(), read: result.read, missed: result.missed, problem: problem?.message };
       rememberCheck(summary); setChecked(summary);
-      const now = buildWorld(latest.current, fresh).drops.filter(t => !before.has(t.id));
-      if (now.length) say(now.length === 1 ? `${now[0].name} has dropped in price` : `${now.length} finds have dropped in price`);
-      else if (only) say(problem ? problem.message : 'Prices are up to date');
+      // The daily check is quiet: a lower price shows beside the thing, for when you look.
+      if (only) say(problem ? problem.message : 'Prices are up to date');
     } finally { running.current = false; setChecking(false); }
   }, [act, getRates, say]);
   useEffect(() => {

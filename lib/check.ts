@@ -1,5 +1,5 @@
-// Re-reads shop pages through your relay, so a price drop turns up without you
-// looking for it. Runs at most once a day, and only for things you still want.
+// Re-reads shop pages through your relay, so its price is right when you come back
+// to it. Runs at most once a day, and only for things you still want.
 import { latest, type Data, type Item, type Point } from './model.ts';
 import type { Rates } from './pricing.ts';
 import type { World } from './things.ts';

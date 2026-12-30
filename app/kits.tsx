@@ -2,7 +2,6 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { Icon } from '@/components/icons';
 import { Tile } from '@/components/picture';
 import { Row } from '@/components/row';
-import { count } from '@/lib/format';
 import { aud } from '@/lib/pricing';
 import type { KitView } from '@/lib/things';
 import { calm, useApp } from './state';
@@ -13,9 +12,8 @@ const FIT = 18;
 
 export function Kits() {
   const { world, open, openKit } = useApp(), { kits } = world;
-  const near = kits.filter(k => k.lines.length && !k.complete).sort((a, b) => a.missing.length - b.missing.length)[0];
   return <>
-    <div className="top"><h1>{near ? `${near.kit.name} is ${count(near.missing.length, 'thing')} short` : kits.some(k => k.complete) ? 'Every kit is complete' : 'Lay out a kit'}</h1></div>
+    <div className="top"><h1>{kits.length ? 'Your kits' : 'Lay out a kit'}</h1></div>
     {!kits.length && <p className="mut" style={{ paddingBottom: 20 }}>A kit is a tray for things that go together, like backpacking, car camping or a first-aid box. What you have is filled in. What’s missing is outlined, with what it would cost.</p>}
     {kits.map(v => <button key={v.kit.id} className={`tray ${v.complete ? 'full' : ''}`} style={look(v)} onClick={() => openKit(v.kit.id)}>
       <span className="hd"><h2>{v.kit.name}</h2><span className="num">{v.complete ? 'Complete' : v.lines.length ? `${v.ready} of ${v.lines.length}` : 'Empty'}</span></span>

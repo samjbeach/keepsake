@@ -107,26 +107,8 @@ svg { display: block; }
 .ck.box i { border-radius: 9px; }
 @keyframes pop { from { scale: .5; } }
 
-/* ---------- price drops: big until you've seen them, then small ---------- */
+/* ---------- strips that scroll sideways ---------- */
 .rail { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 20px; margin: 0 -20px; padding: 0 20px; overscroll-behavior-x: contain; }
-.drop { flex: 0 0 min(308px,84%); scroll-snap-align: start; border-radius: 28px; background: var(--lime); color: var(--onl); padding: 18px 20px; display: grid; height: min(330px,42cqh); min-height: 262px; grid-template-rows: minmax(0,1fr) auto auto auto; }
-.drop:only-child { flex-basis: 100%; }
-.drop:nth-child(2n) { background: light-dark(#203b32, #25463b); color: #fff; }
-.drop .art { min-height: 0; grid-template-rows: minmax(0,1fr); display: grid; place-items: center; }
-.drop .dr { width: 100%; height: 100%; filter: drop-shadow(0 7px 7px #16281f33); }
-.drop img { height: 100%; max-width: 100%; object-fit: contain; background: #fff; border-radius: 18px; padding: 10px; }
-.drop h2 { padding-top: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.drop .big { font-size: 34px; font-weight: 700; letter-spacing: -.03em; line-height: 1.15; }
-.drop p { font-size: 15px; opacity: .86; }
-.rail + .dips { margin-top: 12px; }
-.dip { flex: 0 0 min(264px,76%); scroll-snap-align: start; display: flex; align-items: center; gap: 11px; height: 64px; padding: 0 14px 0 9px; border-radius: 20px; background: var(--sf2); text-align: left; }
-.dip:only-child { flex-basis: 100%; }
-.dip .tl { width: 46px; }
-.dip span:last-child { min-width: 0; }
-.dip b { display: block; font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dip small { display: block; font-size: 14.5px; color: var(--mut); }
-.drop em { font: 400 30px/1.1 Gelasio, serif; text-align: center; }
-
 .chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px; padding: 4px 20px; }
 .chips.wrap { flex-wrap: wrap; margin: 0; padding: 4px 0; }
 .ch { height: 42px; max-width: 100%; padding: 0 15px; border-radius: 14px; background: var(--sf); font-weight: 600; font-size: 15px; white-space: nowrap; flex: none; box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; align-items: center; gap: 7px; }

@@ -78,14 +78,6 @@ test('a price drop is measured within one shop', () => {
   assert.equal(w.things.get(elsewhere.id)!.price, 80);
 });
 
-test('only a price read from the shop, on its way down, makes the banner', () => {
-  const read = { source: 'import' as const }, a = (name: string, ...h: Point[]) => newItem({ name, offers: [shop('One', ...h)] });
-  const sale = pt(80, 2, read), items = [a('Read', pt(100, 30), sale), a('Typed', pt(100, 30, read), pt(80, 2)), a('Going back up', pt(100, 30, read), pt(60, 9, read), pt(80, 2, read))];
-  const w = buildWorld(data({ items }));
-  assert.deepEqual(w.drops.map(t => [t.name, t.sale]), [['Read', sale.id]]);
-  assert.equal(w.things.get(items[1].id)!.drop, 20, 'a typed drop still shows on the item');
-});
-
 test('correcting a typo is not a price drop', () => {
   let o = record({ ...shop('One'), history: [] }, pt(2499)); o = record(o, pt(249.9));
   assert.deepEqual(o.history.map(p => p.price), [249.9]);

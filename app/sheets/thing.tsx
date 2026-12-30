@@ -94,7 +94,7 @@ function Placeholder({ thing: t }: { thing: Thing }) {
     <Hero thing={t}/><Title thing={t}/>
     {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : 'A placeholder. It holds a spot until you know which one.'}</p>}
     {!owned && !against && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
-      {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? aud(o.price) : 'On your list'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
+      {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? aud(o.price) : 'In Finds'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
     <RuledOut thing={t}/>
     {!against && <KitChips thing={t}/>}<Notes thing={t}/>
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>I still need one</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>I have one</button></>}</div></>;

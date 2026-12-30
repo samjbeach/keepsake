@@ -1,5 +1,5 @@
 // Everything the screens show is worked out here from what is saved: what you have,
-// what you're deciding, what has dropped in price, and how close each kit is.
+// what you're deciding, what you decided against, and what each kit still needs.
 import { isBlankPhoto, showName } from './format.ts';
 import { latest, type Data, type Item, type Kit, type Offer, type Project } from './model.ts';
 import { TINTS, matchPicture, picture } from './pictures.ts';
@@ -23,8 +23,6 @@ export type Thing = {
   passedAt: string; why: string;
   best?: Best; price: number | null; prices: number[]; unpriced: boolean;
   drop: number; since: string; steps: Step[];
-  /** The recorded price behind a drop worth announcing: read from the shop, not typed in by you, and still on its way down. */
-  sale: string;
   kits: Kit[];
   /** art is the choice you made, if any; picture is the drawing that goes with it or with the name. */
   art: string; picture: string; tint: string; image: string;
@@ -33,7 +31,7 @@ export type KitView = { kit: Kit; lines: Thing[]; missing: Thing[]; ready: numbe
 export type World = {
   things: Map<string, Thing>; kits: KitView[];
   /** What the Finds list shows: everything not yet yours, with options folded into their projects. */
-  open: Thing[]; owned: Thing[]; drops: Thing[];
+  open: Thing[]; owned: Thing[];
   /** Decided against, latest first. */
   passed: Thing[];
 };
@@ -59,18 +57,15 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
       if (totals.length) steps.push(totals.reduce((a, b) => b.total < a.total ? b : a));
     }
     // Measured within one shop, so finding a cheaper shop isn't reported as a price drop.
-    let drop = 0, since = '', sale = '';
+    let drop = 0, since = '';
     if (best) {
       const history = best.offer.history, from = new Date(now - WINDOW).toISOString(), recent = history.filter(p => p.at >= from), older = history.filter(p => p.at < from).at(-1);
       const base = older ?? recent[0], was = base && pointAud(base, rates)?.total;
-      if (was != null && was - best.total >= Math.max(1, was * .02)) { drop = was - best.total; since = older ? from : base!.at;
-        const point = history.at(-1)!, before = history.at(-2);
-        if (point.source === 'import' && before && (pointAud(before, rates)?.total ?? 0) > best.total) sale = point.id;
-      }
+      if (was != null && was - best.total >= Math.max(1, was * .02)) { drop = was - best.total; since = older ? from : base!.at; }
     }
     things.set(item.id, {
       id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : item.passedAt ? 'passed' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
-      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt || item.passedAt ? 0 : drop, since, sale, steps,
+      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt || item.passedAt ? 0 : drop, since, steps,
       kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
       art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: isBlankPhoto(item.image) ? '' : item.image,
     });
@@ -90,11 +85,10 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
     things.set(project.id, {
       id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
-      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, prices, unpriced: false, drop: 0, since: '', sale: '', steps: [],
+      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, prices, unpriced: false, drop: 0, since: '', steps: [],
       kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
     });
   }
-  const settled = (project?: Project) => !!project && ['have', 'passed'].includes(things.get(project.id)!.state);
   for (const thing of things.values()) {
     if (thing.state === 'have') { if (!thing.chosen) owned.push(thing); }
     else if (thing.state === 'passed') passed.push(thing);
@@ -106,7 +100,7 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     const lines = kit.lines.flatMap(id => things.get(id) ?? []).filter(t => t.state !== 'passed'), missing = lines.filter(t => t.state !== 'have');
     return { kit, lines, missing, ready: lines.length - missing.length, complete: lines.length > 0 && !missing.length, cost: missing.reduce((sum, t) => sum + (t.price ?? 0), 0), unpriced: missing.filter(t => t.price == null).length };
   });
-  return { things, kits, open: open.sort(byNew), owned: owned.sort(byNew), passed: passed.sort((a, b) => b.passedAt.localeCompare(a.passedAt)), drops: [...things.values()].filter(t => t.state === 'want' && t.sale && !settled(t.of)).sort((a, b) => b.drop - a.drop) };
+  return { things, kits, open: open.sort(byNew), owned: owned.sort(byNew), passed: passed.sort((a, b) => b.passedAt.localeCompare(a.passedAt)) };
 }
 
 export type Sort = 'new' | 'price' | 'kits' | 'name';
