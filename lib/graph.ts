@@ -1,4 +1,5 @@
 // Works out what the price graph shows. Drawing it is up to app/sheets/graph.tsx.
+import { shortDay } from './format.ts';
 import type { Step } from './things.ts';
 
 /** A stretch of time at one price. The last one runs to now. */
@@ -18,6 +19,25 @@ export function spans(steps: Step[]): Span[] {
 
 /** The lowest price's most recent stretch: the sale you'd want to know about. */
 export const lowest = (all: Span[]) => all.reduce((low, s, i) => s.total <= all[low].total + .001 ? i : low, 0);
+
+const NEAR = 1.02, ENOUGH = 28 * 864e5;
+const share = (part: number) => { const n = Math.round(part * 20) * 5; return n < 5 ? 'less than 5%' : n > 95 ? 'more than 95%' : `about ${n}%`; };
+/**
+ * How ordinary the current price is. A "sale" that's on half the time is just the price.
+ * Prices within 2% count as the same, and time only counts up to the last check.
+ */
+export function usual(all: Span[], seen: string, today = Date.now()): string {
+  const now = all.at(-1); if (!now) return '';
+  const first = shortDay(all[0].at);
+  if (all.length === 1) return `The lowest and only price seen since ${first}.`;
+  const from = Date.parse(all[0].at), to = Math.max(Date.parse(now.at), Date.parse(seen) || 0), last = new Date(to).toISOString();
+  if (to - from < ENOUGH) return ''; // Too soon to say what's usual.
+  const since = today - to < 7 * 864e5 ? `since ${first}` : `from ${first} to ${shortDay(last)}, when it was last checked`;
+  const cheaper = (s: Span) => s.total < now.total / NEAR, dearer = (s: Span) => s.total > now.total * NEAR;
+  const time = (fits: (s: Span) => boolean) => share(all.filter(fits).reduce((sum, s) => sum + (s.until ? Date.parse(s.until) : to) - Date.parse(s.at), 0) / (to - from));
+  if (all.some(dearer)) return `It’s been this price or lower ${time(s => !dearer(s))} of the time ${since}.`;
+  return all.some(cheaper) ? `It’s been cheaper than this ${time(cheaper)} of the time ${since}.` : `It’s been about this price ${since}.`;
+}
 
 /** Prices to write up the side: lowest, highest and current first, then any others with room. */
 export function ticks(all: Span[], y: (total: number) => number, room: number) {

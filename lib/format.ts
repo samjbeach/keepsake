@@ -10,10 +10,10 @@ export function ago(at: string, now = new Date()) {
   const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), days = Math.round((start(now) - start(new Date(at))) / 864e5);
   return days < 1 ? 'today' : days === 1 ? 'yesterday' : days < 32 ? `${days} days ago` : `in ${month(at)}${days > 300 ? ' ' + new Date(at).getFullYear() : ''}`;
 }
-/** How long something has been on your mind: "5 months ago", where ago() would name the month. Kept on one line. */
+/** How long something has been on your mind: "5 months ago", where ago() would name the month. */
 export function age(at: string, now = new Date()) {
   const days = Math.round((now.getTime() - Date.parse(at)) / 864e5), about = (n: number, word: string) => `${count(Math.round(n), word)} ago`;
-  return (days < 14 ? ago(at, now) : days < 60 ? about(days / 7, 'week') : days < 700 ? about(days / 30.44, 'month') : about(days / 365.25, 'year')).replaceAll(' ', '\u00a0');
+  return days < 14 ? ago(at, now) : days < 60 ? about(days / 7, 'week') : days < 700 ? about(days / 30.44, 'month') : about(days / 365.25, 'year');
 }
 
 export type PriceDraft = { price: string; currency: string; shipping: string; rate: string; source: Point['source'] };

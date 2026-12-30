@@ -1,7 +1,7 @@
 // Everything that can be checked without a browser: node --test test/logic.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lowest, spanAt, spans, ticks } from '../lib/graph.ts';
+import { lowest, spanAt, spans, ticks, usual } from '../lib/graph.ts';
 import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass } from '../lib/actions.ts';
 import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
 import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
@@ -49,7 +49,7 @@ test('one thing fills its place in every kit', () => {
 test('deciding against something keeps it, but out of the way', () => {
   const stove = newItem({ name: 'Stove', notes: 'for Tassie', offers: [shop('One', pt(100, 30), pt(80, 2))] }), lamp = newItem({ name: 'Lamp', archivedAt: daysAgo(3) }), kit = newKit({ name: 'Hike', lines: [stove.id, lamp.id] });
   const d0 = data({ items: [stove, lamp], kits: [kit] }), d = apply(d0, pass(d0, [...buildWorld(d0).things.values()], ' too heavy ')), w = buildWorld(d), t = w.things.get(stove.id)!;
-  assert.deepEqual([t.state, t.why, t.drop, t.notes, t.item!.offers[0].history.length], ['passed', 'too heavy', 0, 'for Tassie', 2]);
+  assert.deepEqual([t.state, t.why, t.notes, t.item!.offers[0].history.length], ['passed', 'too heavy', 'for Tassie', 2]);
   assert.deepEqual([w.open.length, w.passed.map(t => t.name), w.owned.map(t => t.name)], [0, ['Stove'], ['Lamp']], 'what you own is left alone');
   assert.deepEqual([w.kits[0].lines.length, w.kits[0].complete], [1, true], 'a kit doesn’t wait for it');
   assert.deepEqual(search(w.things.values(), 'heavy').map(t => t.name), ['Stove']);
@@ -71,11 +71,24 @@ test('deciding against options, and against the whole project', () => {
   d = apply(d, have(d, [at(b.id)])); assert.deepEqual([at(p.id).state, at(p.id).chosen!.name], ['have', 'BeFree']);
 });
 
-test('a price drop is measured within one shop', () => {
-  const dropped = newItem({ name: 'A', offers: [shop('One', pt(100, 30), pt(80, 2))] }), elsewhere = newItem({ name: 'B', offers: [shop('One', pt(100, 30)), shop('Two', pt(80, 2))] }), old = newItem({ name: 'C', offers: [shop('One', pt(100, 400), pt(80, 300))] });
-  const w = buildWorld(data({ items: [dropped, elsewhere, old] }));
-  assert.deepEqual([dropped, elsewhere, old].map(i => w.things.get(i.id)!.drop), [20, 0, 0]);
-  assert.equal(w.things.get(elsewhere.id)!.price, 80);
+test('every price comes with the lowest seen', () => {
+  const p = newProject({ name: 'Mats' }), once = newItem({ name: 'Once', offers: [shop('One', pt(89, 3))] }), moved = newItem({ name: 'Moved', offers: [shop('One', pt(100, 90), pt(70, 60), pt(80, 2)), shop('Two', pt(75, 80), pt(95, 1))] });
+  const a = newItem({ name: 'A', projectId: p.id, offers: [shop('One', pt(50, 9))] }), b = newItem({ name: 'B', projectId: p.id, offers: [shop('One', pt(40, 30), pt(60, 9))] }), out = newItem({ name: 'C', projectId: p.id, passedAt: daysAgo(1), offers: [shop('One', pt(5, 9))] });
+  const w = buildWorld(data({ projects: [p], items: [once, moved, a, b, out, newItem({ name: 'Unpriced' })] })), of = (id: string) => { const t = w.things.get(id)!; return [t.price, t.low]; };
+  assert.deepEqual([once.id, moved.id, p.id].map(of), [[89, 89], [80, 70], [50, 40]], 'a project counts options still in the running');
+  assert.equal(w.open.find(t => t.name === 'Unpriced')!.low, null);
+});
+
+test('how usual a price is', () => {
+  const at = (day: number) => new Date(Date.UTC(2026, 0, 1 + day, 12)).toISOString(), says = (seen: number, ...h: [number, number][]) => usual(spans(h.map(([day, total]) => ({ at: at(day), total, shop: 'One' }))), at(seen), Date.parse(at(seen))).replace(/ since .*/, '');
+  assert.equal(says(100, [0, 280], [25, 250], [50, 280], [75, 250]), 'It’s been this price or lower about 50% of the time', 'the sale that’s on half the time');
+  assert.equal(says(100, [0, 280], [98, 250]), 'It’s been this price or lower less than 5% of the time');
+  assert.equal(says(100, [0, 250], [40, 280], [80, 251]), 'It’s been this price or lower about 60% of the time', 'a dollar either way is the same price');
+  assert.equal(says(100, [0, 250], [70, 280]), 'It’s been cheaper than this about 70% of the time');
+  assert.equal(says(100, [0, 250], [70, 252]), 'It’s been about this price');
+  assert.equal(says(100, [0, 250]), 'The lowest and only price seen'); assert.equal(says(20, [0, 280], [10, 250]), '', 'too soon to say'); assert.equal(usual([], ''), '');
+  const old = spans([{ at: at(0), total: 280, shop: 'One' }, { at: at(40), total: 250, shop: 'One' }]);
+  assert.match(usual(old, '', Date.parse(at(90))), /less than 5% of the time from 1 Jan\S* to 10 Feb\S*, when it was last checked\.$/, 'nothing is assumed after the last check');
 });
 
 test('correcting a typo is not a price drop', () => {
@@ -176,7 +189,7 @@ test('what was typed, pasted or shared', () => {
   for (const name of ['headlamp', 'Mug 0.5 L', 'USB-C cable', 'St. John kit']) assert.equal(findLink(name), null, name);
   assert.equal(cleanTitle('Jetboil MiniMo | Snowys Outdoors'), 'Jetboil MiniMo'); assert.equal(cleanTitle('Half-zip fleece'), 'Half-zip fleece');
   assert.equal(ago(new Date().toISOString()), 'today'); assert.equal(ago(daysAgo(1)), 'yesterday');
-  assert.deepEqual([0, 1, 13, 14, 45, 60, 150, 365, 699, 700, 1100].map(n => age(daysAgo(n)).replaceAll('\u00a0', ' ')), ['today', 'yesterday', '13 days ago', '2 weeks ago', '6 weeks ago', '2 months ago', '5 months ago', '12 months ago', '23 months ago', '2 years ago', '3 years ago']);
+  assert.deepEqual([0, 1, 13, 14, 45, 60, 150, 365, 699, 700, 1100].map(n => age(daysAgo(n))), ['today', 'yesterday', '13 days ago', '2 weeks ago', '6 weeks ago', '2 months ago', '5 months ago', '12 months ago', '23 months ago', '2 years ago', '3 years ago']);
 });
 
 test('names and photos as shops send them', () => {

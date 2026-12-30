@@ -6,6 +6,7 @@ Keepsake is a place to bookmark and catalogue things, to be more intentional abo
 
 - **Saving something isn't a plan to buy it.** Many things here will never be bought, and that isn't unfinished business. Avoid counts, progress and wording that treat them as a backlog.
 - **Not everything is waiting for a sale.** Price watching is a useful extra. Keep it available on the thing itself, and don't let it organise a screen or push someone towards buying.
+- **Show what a price has been, not how far it's "down".** Sales are often the usual price. Every price goes beside the lowest seen, and a thing's page says how much of the time it's been that low.
 - **Choosing not to buy is a good outcome.** "Decided against" keeps the thing and the reason. Only Remove deletes.
 - **Kits are the exception.** Putting something in a kit says it's needed, so ticks and "Still to get" belong there and nowhere else.
 - Saving stays quick: never require a reason or a wait.

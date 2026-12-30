@@ -22,7 +22,10 @@ export type Thing = {
   /** When you decided against it, and why if you said. */
   passedAt: string; why: string;
   best?: Best; price: number | null; prices: number[]; unpriced: boolean;
-  drop: number; since: string; steps: Step[];
+  /** The lowest price seen, at any shop; for a project, of any option still in the running. */
+  low: number | null;
+  /** The cheapest price at each change, and when any shop was last checked. */
+  steps: Step[]; seen: string;
   kits: Kit[];
   /** art is the choice you made, if any; picture is the drawing that goes with it or with the name. */
   art: string; picture: string; tint: string; image: string;
@@ -38,7 +41,6 @@ export type World = {
 
 const drawing = (row: { art: string; name: string }) => picture(row.art) ? row.art : matchPicture(row.name);
 const SHADES = [TINTS[6], TINTS[3], TINTS[2], TINTS[0], TINTS[7]];
-const WINDOW = 120 * 864e5; // A price drop stops being news after four months.
 const total = (offer: Offer, rates: Rates, at?: string) => {
   const point = at ? offer.history.filter(p => p.at <= at).at(-1) : latest(offer);
   return point ? pointAud(point, rates) : null;
@@ -56,16 +58,10 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
       const totals = item.offers.flatMap(o => { const t = total(o, rates, at); return t ? [{ at, total: t.total, shop: o.shop }] : []; });
       if (totals.length) steps.push(totals.reduce((a, b) => b.total < a.total ? b : a));
     }
-    // Measured within one shop, so finding a cheaper shop isn't reported as a price drop.
-    let drop = 0, since = '';
-    if (best) {
-      const history = best.offer.history, from = new Date(now - WINDOW).toISOString(), recent = history.filter(p => p.at >= from), older = history.filter(p => p.at < from).at(-1);
-      const base = older ?? recent[0], was = base && pointAud(base, rates)?.total;
-      if (was != null && was - best.total >= Math.max(1, was * .02)) { drop = was - best.total; since = older ? from : base!.at; }
-    }
+    const low = best ? Math.min(best.total, ...steps.map(s => s.total)) : null, seen = item.offers.map(o => o.checkedAt ?? latest(o)?.at ?? '').sort().at(-1) ?? '';
     things.set(item.id, {
       id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : item.passedAt ? 'passed' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
-      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), drop: item.archivedAt || item.passedAt ? 0 : drop, since, steps,
+      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, low, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), steps, seen,
       kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
       art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: isBlankPhoto(item.image) ? '' : item.image,
     });
@@ -85,7 +81,7 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
     things.set(project.id, {
       id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
-      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, prices, unpriced: false, drop: 0, since: '', steps: [],
+      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, low: undecided.reduce<number | null>((low, o) => o.low == null ? low : Math.min(low ?? o.low, o.low), null), prices, unpriced: false, steps: [], seen: '',
       kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
     });
   }

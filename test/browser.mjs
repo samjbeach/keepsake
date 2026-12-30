@@ -193,7 +193,7 @@ const checks = {
     const d = await read(page), jet = d.items.find(i => i.name.startsWith('Jetboil')), garmin = d.items.find(i => i.name.startsWith('Garmin'));
     assert.equal(jet.offers[0].history.at(-1).price, 199); assert.equal(garmin.offers[0].history.length, 2); assert.ok(garmin.offers[0].checkedAt);
     assert.equal(d.items.find(i => i.name === 'Ether Light').offers[0].history.length, 1, 'an implausible price is not recorded');
-    assert.match(await row(page, 'Jetboil').innerText(), /\$199[\s\S]*down \$80\.95/);
+    assert.match(await row(page, 'Jetboil').innerText(), /\$199\s*lowest \$199/);
     await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('https://www.bcf.com.au/fillo');
     await until(async () => await sheet(page).getByLabel('Name', { exact: true }).inputValue() === 'Nemo Fillo', 'the page fills in the name'); assert.equal(await sheet(page).locator('#price').inputValue(), '59');
     await button(sheet(page), 'Save find').click(); await toast(page, 'saved'); { const nemo = (await read(page)).items.find(i => i.name === 'Nemo Fillo'); assert.equal(nemo.image, 'https://cdn.shop.com/p.png'); assert.equal(nemo.offers[0].url, 'https://www.bcf.com.au/fillo'); }
@@ -281,10 +281,16 @@ const checks = {
     await settle(page); await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('Gadget'); await button(sheet(page), 'Picture').click(); await sheet(page).getByLabel('Find a drawing').fill('drill'); await button(sheet(page), 'drill').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Gadget saved'); assert.equal((await read(page)).projects.find(p => p.name === 'Gadget').art, 'drill');
   },
 
-  async 'a price drop is shown on the thing, not announced'({ page, start }) {
-    await start(sample()); assert.equal(await h1(page), 'Caught your eye'); assert.match(await row(page, 'Garmin').innerText(), /\$549\s*down \$100/);
+  async 'every price is beside the lowest seen'({ page, start }) {
+    const d = withKits(), garmin = d.items.find(i => i.name.startsWith('Garmin')); garmin.offers = [shop('JB Hi-Fi', 'https://www.jbhifi.com.au/d', [649, 100], [499, 60], [649, 50], [549, 25])]; garmin.offers[0].checkedAt = ago(0);
+    d.items.find(i => i.name === 'Ether Light').offers = [shop('Wild Earth', 'https://www.wildearth.com.au/a', [289, 40], [319, 9])]; d.items.push(item('Thermos', { offers: [shop('BCF', 'https://www.bcf.com.au/t', [60, 5])] })); await start(d);
+    const price = async name => (await row(page, name).locator('.pr').innerText()).replace(/\s+/g, ' ');
+    assert.deepEqual([await price('Garmin'), await price('Jetboil'), await price('Camp mattress'), await price('Thermos')], ['$549 lowest $499', '$249.95 lowest $249.95', 'from $319 lowest $289', '$60 lowest $60']);
     const first = await page.locator('#scr').evaluate(e => [...e.children].map(c => c.className).slice(0, 4)); assert.deepEqual(first, ['top', 'chips', 'sec', 'rw'], 'nothing comes before the list');
-    await row(page, 'Garmin').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Down \$100 since/);
+    await row(page, 'Garmin').locator('.op').click(); await settle(page); const text = await sheet(page).innerText(); assert.match(text, /\$549\s*It’s been this price or lower about 35% of the time since/); assert.match(text, /Lowest\s*\$499/); assert.doesNotMatch(text, /[Dd]own \$/); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Thermos').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /\$60\s*The lowest and only price seen since/); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Camp mattress').locator('.op').click(); await settle(page); assert.match(await sheet(page).locator('.opt', { hasText: 'Ether' }).innerText(), /\$319\s*lowest \$289/); await page.keyboard.press('Escape'); await settle(page);
+    await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page); assert.equal(await price('Camp mattress'), 'from $319 lowest $289');
   },
 
   async 'a project says which shop is cheapest'({ page, start }) {

@@ -25,6 +25,7 @@
 html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--ink); font: 400 16px/1.4 'Hanken Grotesk', system-ui, sans-serif; }
 h1, h2, h3, p { margin: 0; }
+p { text-wrap: pretty; }
 h1, h2 { font-family: Gelasio, Georgia, 'Noto Serif', serif; font-weight: 400; letter-spacing: -.022em; line-height: 1.1; text-wrap: balance; }
 h1 { font-size: 33px; }
 h2 { font-size: 23px; }
@@ -95,10 +96,11 @@ svg { display: block; }
 .tx { flex: 1; display: grid; gap: 1px; line-height: 1.28; }
 .tx b { font-weight: 600; font-size: 16.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tx > span { font-size: 14.5px; color: var(--mut); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.tx i { display: inline-block; font-style: normal; } /* moves to the next line whole, if it fits there */
 .tx q { quotes: none; font-size: 15px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .pin { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; color: var(--moss); }
 .pr { font-weight: 700; text-align: right; white-space: nowrap; }
-.pr small { display: block; font-size: 13px; font-weight: 600; color: var(--moss); }
+.pr small { display: block; font-size: 13px; font-weight: 500; color: var(--mut); }
 .pr .fr { font-weight: 500; font-size: 14px; color: var(--mut); }
 .ck { width: 44px; height: 52px; display: grid; place-items: center; margin-right: -9px; flex: none; }
 .ck i { width: 27px; height: 27px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--mut) 60%, transparent); display: grid; place-items: center; color: #0000; transition: background .15s; }
@@ -188,9 +190,9 @@ button.pic { position: relative; }
 .ttl { display: flex; align-items: flex-start; gap: 8px; }
 .ttl h2 { flex: 1; font-size: 28px; overflow-wrap: anywhere; }
 .ttl .ib { margin: -6px -10px 0 0; }
-.cost { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; padding-top: 20px; }
+.cost { padding-top: 20px; }
 .cost b { font-size: 36px; letter-spacing: -.03em; line-height: 1.1; }
-.cost span { color: var(--moss); font-weight: 600; }
+.cost + p:empty { display: none; }
 .hist { padding-top: 14px; }
 .hist p { font-size: 15.5px; margin-bottom: 6px; }
 .hist p span { color: var(--mut); margin-left: 8px; }
@@ -233,6 +235,7 @@ textarea.fd { height: 84px; padding: 13px 16px; resize: none; line-height: 1.4; 
 .opt .im em { font: 400 18px/1.15 Gelasio, serif; color: #5c6b61; padding: 0 14px; text-align: center; }
 .opt h3 { font-size: 16px; line-height: 1.25; font-weight: 600; min-height: 2.5em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .opt .big { font-size: 23px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.opt .big small { display: block; font-size: 14px; font-weight: 500; letter-spacing: 0; line-height: 1.5; color: var(--mut); }
 .opt .at { font-size: 14px; color: var(--mut); margin-top: -5px; overflow-wrap: anywhere; }
 .opt p { font-size: 14px; color: var(--mut); flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .opt .sm { width: 100%; height: 46px; }

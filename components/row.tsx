@@ -51,8 +51,7 @@ function about(t: Thing, inKit: boolean) {
   if (t.state === 'passed') return `Decided against ${ago(t.passedAt)}${t.why ? `: ${t.why}` : ''}`;
   const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
   const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? inKit ? '' : 'Yours' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
-  const saved = !inKit && t.state !== 'have' ? `saved\u00a0${age(t.createdAt)}` : '';
-  const text = [what, where, saved].filter(Boolean).join(', ');
+  const text = [what, where].filter(Boolean).join(', ');
   return /^[\w-]+\./.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -61,11 +60,12 @@ export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; 
   const { open, push, sheets } = useApp(), { selecting, on, toggle, hold } = useSelect(t.id), picking = selecting && !plain && !inKit;
   const show = () => (sheets.length ? push : open)({ k: 'thing', id: t.chosen?.id ?? t.id });
   const price = t.state === 'have' || t.state === 'passed' ? null : t.price;
+  const saved = !inKit && t.state !== 'have' && t.state !== 'passed' ? `saved ${age(t.createdAt)}` : '';
   return <div className="rw" data-g={t.id}>
     <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
       <Tile thing={t}/>
-      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}</span></span>
-      {price != null && <span className="pr num">{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}{t.drop > 0 && <small>down {aud(t.drop)}</small>}</span>}
+      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}{saved && <>, <i>{saved}</i></>}</span></span>
+      {price != null && <span className="pr num">{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}{t.low != null && <small>lowest {aud(t.low)}</small>}</span>}
     </button>
     {picking ? <span className={`ck box ${on ? 'on' : ''}`} onClick={toggle}><i><Icon name="ok"/></i></span> : inKit && <Check thing={t}/>}
   </div>;

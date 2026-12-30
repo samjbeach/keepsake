@@ -38,7 +38,7 @@ Backups from version 1 restore too. Restoring checks the whole file first, then 
 
 ## Automatic import
 
-Optional. Without this, a pasted or shared link is saved with the shop's name and a product name guessed from the address, and you type the price. With it, Keepsake reads the name, photo and price from the shop's page, and reads the price again once a day when you open the app. A lower price shows beside the thing; nothing is announced.
+Optional. Without this, a pasted or shared link is saved with the shop's name and a product name guessed from the address, and you type the price. With it, Keepsake reads the name, photo and price from the shop's page, and reads the price again once a day when you open the app. Every price is shown beside the lowest one seen, and nothing is announced.
 
 A browser can't read another website's pages itself, so this uses a tiny relay you run on Cloudflare's free plan. It takes about five minutes:
 
@@ -75,7 +75,7 @@ npm run test:browser   # the built app in a phone-sized Chromium; needs Playwrig
 
 - `app/` has the screens, `app/sheets/` what slides up over them, and `app/state.tsx` ties them to storage.
 - `lib/store.ts` saves to the phone. `lib/things.ts` works out everything the screens show from what's saved. `lib/actions.ts` is what each tap changes.
-- `lib/graph.ts` works out the price graph, which opens on the lowest price and when it was; touch it to read any other time.
+- `lib/graph.ts` works out the price graph, which opens on the lowest price and when it was; touch it to read any other time. It also says how much of the time a thing has been at its current price or lower, because a "sale" that's on half the time is just the price.
 - `lib/importer.ts` reads shop pages and `lib/check.ts` re-checks prices, both through `worker/import-relay.js`.
 - `service-worker.js` is the offline cache; the build adds the file list.
 
