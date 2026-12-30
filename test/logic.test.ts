@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { lowest, spanAt, spans, ticks } from '../lib/graph.ts';
 import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass } from '../lib/actions.ts';
 import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
-import { ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
+import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
 import { newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
@@ -176,6 +176,7 @@ test('what was typed, pasted or shared', () => {
   for (const name of ['headlamp', 'Mug 0.5 L', 'USB-C cable', 'St. John kit']) assert.equal(findLink(name), null, name);
   assert.equal(cleanTitle('Jetboil MiniMo | Snowys Outdoors'), 'Jetboil MiniMo'); assert.equal(cleanTitle('Half-zip fleece'), 'Half-zip fleece');
   assert.equal(ago(new Date().toISOString()), 'today'); assert.equal(ago(daysAgo(1)), 'yesterday');
+  assert.deepEqual([0, 1, 13, 14, 45, 60, 150, 365, 699, 700, 1100].map(n => age(daysAgo(n)).replaceAll('\u00a0', ' ')), ['today', 'yesterday', '13 days ago', '2 weeks ago', '6 weeks ago', '2 months ago', '5 months ago', '12 months ago', '23 months ago', '2 years ago', '3 years ago']);
 });
 
 test('names and photos as shops send them', () => {

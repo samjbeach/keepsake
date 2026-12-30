@@ -18,7 +18,7 @@ type Props = { text?: string; name?: string; project?: string; kit?: string; hin
 export function AddSheet({ text: first = '', name: givenName = '', project: forProject = '', kit: forKit = '', hint = '' }: Props) {
   const { world, data, act, close, push, go, view, canRead, getRates } = useApp();
   const [text, setText] = useState(first), [typed, setTyped] = useState<string | null>(givenName || null), [image, setImage] = useState(''), [art, setArt] = useState({ art: '', tint: '' }), [picking, setPicking] = useState(false), [shop, setShop] = useState(''), [price, setPrice] = useState(blankPrice);
-  const [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject);
+  const [notes, setNotes] = useState(''), [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject);
   const [reading, setReading] = useState(false), [note, setNote] = useState(hint), [error, setError] = useState(''), [saving, setSaving] = useState(false);
 
   const found = findLink(text); let url = '';
@@ -60,10 +60,10 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       if (product) {
         const point = toPoint(price, price.currency !== 'AUD' && !price.rate ? await getRates() : {});
         if (point && !shop.trim()) throw new Error('Which shop is that price from?');
-        const item = newItem({ name: name.slice(0, 200), image, ...art, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [{ id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] }] : [] });
+        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [{ id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] }] : [] });
         id = have || !project ? item.id : project; make = () => ({ items: [item] });
       } else {
-        const gap = newProject({ name: name.slice(0, 80), haveAt: at, ...art });
+        const gap = newProject({ name: name.slice(0, 80), notes: notes.trim(), haveAt: at, ...art });
         id = gap.id; make = () => ({ projects: [gap] });
       }
       const chooses = product && have && project;
@@ -98,6 +98,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       {preview && picking && <ArtPicker {...art} name={name} image={preview.image} set={change => setArt(a => ({ ...a, ...change }))}/>}
       {!url && !forProject && <button type="button" className="tb" onClick={() => setExact(x => !x)}>{exact ? 'It’s just a placeholder' : 'I know the exact product'}</button>}
       {!forProject && same.map(t => <Row key={t.id} thing={t} plain/>)}
+      <label className="lb" htmlFor="notes">{have ? 'Notes' : 'Why it caught your eye'} <small>optional</small></label><input className="fd" id="notes" autoComplete="off" maxLength={4000} value={notes} onChange={e => setNotes(e.target.value)}/>
       {!url && exact && <><label className="lb" htmlFor="at">Shop <small>optional</small></label><input className="fd" id="at" autoComplete="off" maxLength={120} value={shop} onChange={e => setShop(e.target.value)}/></>}
       {product && !have && <PriceFields draft={price} set={d => { touched.current.price = true; setPrice(d); }} label={url && shop ? `Price at ${shop}` : 'Price'}/>}
       <div className="seg" role="group" aria-label="Do you have it?"><button type="button" aria-pressed={!have} onClick={() => setHave(false)}>Want it</button><button type="button" aria-pressed={have} onClick={() => setHave(true)}>Have it</button></div>

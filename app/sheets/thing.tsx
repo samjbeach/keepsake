@@ -3,7 +3,7 @@ import { Icon } from '@/components/icons';
 import { Tile, useLook } from '@/components/picture';
 import { Row, useGot } from '@/components/row';
 import { convert, discard, have, intoProject, patch, unhave, unpass } from '@/lib/actions';
-import { ago, count, day, findLink, month } from '@/lib/format';
+import { age, ago, count, day, findLink, month } from '@/lib/format';
 import { latest, newItem, parseTags, webUrl } from '@/lib/model';
 import { matchPicture } from '@/lib/pictures';
 import { aud, money, pointAud } from '@/lib/pricing';
@@ -23,7 +23,7 @@ function Title({ thing }: { thing: Thing }) {
 }
 function Notes({ thing }: { thing: Thing }) {
   const { act } = useApp(), notes = useDraft(thing.notes, value => void act(d => patch(d, thing, { notes: value })));
-  return <><label className="lb" htmlFor={`notes-${thing.id}`}>Notes</label><textarea className="fd" id={`notes-${thing.id}`} maxLength={4000} placeholder="Size, colour, why you liked it" {...notes.bind}/></>;
+  return <><label className="lb" htmlFor={`notes-${thing.id}`}>Notes</label><textarea className="fd" id={`notes-${thing.id}`} maxLength={4000} placeholder="Why it caught your eye, what it’s for" {...notes.bind}/></>;
 }
 
 /** When you decided against it, and why. */
@@ -64,10 +64,11 @@ function Product({ thing: t }: { thing: Thing }) {
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
     {project && <button className="tb" onClick={() => push({ k: 'thing', id: project.id })}>{project.chosen?.id === t.id ? `Chosen from ${count(project.options.length, 'option')} for ${project.name}` : settled ? `Not chosen for ${project.name}` : `An option for ${project.name}${project.state === 'passed' ? ', which you decided against' : ''}`}</button>}
-    {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : against ? <Against thing={t}/> : t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
+    {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : against ? <Against thing={t}/> : <p className="mut">Saved {age(t.createdAt)}</p>}
+    <Notes thing={t}/>
+    {!owned && !against && t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
     <Shops thing={t}/>
     {!against && (!project || project.chosen?.id === t.id) && <KitChips thing={t}/>}
-    <Notes thing={t}/>
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>Move back to finds</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>Got it</button></>}</div></>;
 }
 
@@ -92,11 +93,12 @@ function Placeholder({ thing: t }: { thing: Thing }) {
   const near = owned || against ? [] : world.open.filter(o => o.state === 'want' && !o.of && (alike(t, o) || (t.picture && o.picture === t.picture))).slice(0, 3);
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
-    {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : 'A placeholder. It holds a spot until you know which one.'}</p>}
+    {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : `A placeholder, saved ${age(t.createdAt)}. It holds a spot until you know which one.`}</p>}
+    <Notes thing={t}/>
     {!owned && !against && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
       {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? aud(o.price) : 'In Finds'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
     <RuledOut thing={t}/>
-    {!against && <KitChips thing={t}/>}<Notes thing={t}/>
+    {!against && <KitChips thing={t}/>}
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>I still need one</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>I have one</button></>}</div></>;
 }
 
@@ -119,12 +121,13 @@ function Compare({ thing: t, ask }: { thing: Thing; ask?: boolean }) {
   const reopen = () => { haptic(8); void act(d => unhave(d, t)); };
   return <><div className="sb"><Title thing={t}/>
     {against && <Against thing={t}/>}
-    <p className="mut num" style={{ padding: '4px 0 14px' }}>{ask && !settled ? 'Which one did you get?' : `${count(t.options.length, 'option')}${cheapest ? `, cheapest at ${cheapest.best!.offer.shop}` : ''}`}</p>
+    <p className="mut num" style={{ padding: '4px 0 14px' }}>{ask && !settled ? 'Which one did you get?' : `${count(t.options.length, 'option')}${cheapest ? `, cheapest at ${cheapest.best!.offer.shop}` : ''}${t.state === 'deciding' ? `, saved\u00a0${age(t.createdAt)}` : ''}`}</p>
     <div className="rail">{t.options.map(o => <Option key={o.id} option={world.things.get(o.id)!} chosen={t.chosen?.id === o.id} shut={against}/>)}</div>
     {settled || t.state === 'have' ? <button className="tb" onClick={reopen} style={{ marginTop: 10 }}>Keep looking</button> : !against && <div className="tbs"><button className="tb" onClick={other}>I got something else</button><button className="tb" onClick={() => push({ k: 'pass', ids: [t.id] })}>Decided against all of them</button></div>}
+    <Notes thing={t}/>
     {t.state !== 'have' && !against && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/></>}
     <RuledOut thing={t}/>
-    {!against && <KitChips thing={t}/>}<Notes thing={t}/>
+    {!against && <KitChips thing={t}/>}
   </div>{against && <div className="sf"><Again thing={t}/></div>}</>;
 }
 

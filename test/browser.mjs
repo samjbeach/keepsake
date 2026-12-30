@@ -69,7 +69,7 @@ const checks = {
     const before = sample();
     await page.route('**/*.js', r => r.abort()); await page.goto(url); await fillV1(page, before); // before any of the app runs
     await page.unroute('**/*.js'); await page.reload(); await page.locator('h1').waitFor();
-    assert.equal(await h1(page), 'What’s caught your eye');
+    assert.equal(await h1(page), 'Caught your eye');
     const after = await read(page);
     assert.equal(after.version, 2); assert.deepEqual(after.kits, []);
     for (const n of ['items', 'projects']) for (const was of before[n]) assert.deepEqual(after[n].find(x => x.id === was.id), was, `${was.name} is untouched`);
@@ -133,7 +133,7 @@ const checks = {
     await page.keyboard.press('Escape'); assert.equal(await sheet(page).locator('h2').innerText(), 'Details');
     await page.keyboard.press('Escape'); assert.match(await sheet(page).innerText(), /Jetboil MiniMo/);
     await page.keyboard.press('Escape'); assert.equal(await isOpen(page), false); await settle(page);
-    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.equal(await h1(page), 'Your kits'); await page.goBack(); await settle(page); assert.equal(await h1(page), 'What’s caught your eye');
+    assert.equal(await h1(page), 'Drive'); await page.goBack(); await settle(page); assert.equal(await h1(page), 'Your kits'); await page.goBack(); await settle(page); assert.equal(await h1(page), 'Caught your eye');
   },
 
   async 'pulling a sheet down closes it and keeps what you typed'({ page, start }) {
@@ -151,8 +151,8 @@ const checks = {
     const field = () => sheet(page).getByLabel('Paste a link, or just name it');
     await button(page, 'Save something').click(); await settle(page);
     assert.equal(await field().evaluate(e => e === document.activeElement), true, 'ready to type');
-    await field().fill('Camp pillow <img src=x onerror=alert(1)>'); await button(sheet(page), 'Hike').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Camp pillow'); await settle(page);
-    let d = await read(page), made = d.projects.find(p => p.name.startsWith('Camp pillow')); assert.ok(d.kits.find(k => k.name === 'Hike').lines.includes(made.id)); assert.equal(await page.locator('img[src=x]').count(), 0);
+    await field().fill('Camp pillow <img src=x onerror=alert(1)>'); await sheet(page).getByLabel('Why it caught your eye').fill('Jo’s was good'); await button(sheet(page), 'Hike').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Camp pillow'); await settle(page);
+    let d = await read(page), made = d.projects.find(p => p.name.startsWith('Camp pillow')); assert.ok(d.kits.find(k => k.name === 'Hike').lines.includes(made.id)); assert.equal(await page.locator('img[src=x]').count(), 0); assert.equal(made.notes, 'Jo’s was good'); assert.match(await row(page, 'Camp pillow').innerText(), /Jo’s was good\s*Placeholder, in 1 kit, saved\stoday/);
     await button(page, 'Save something').click(); await settle(page); await field().fill('https://www.bcf.com.au/p/nemo-fillo-pillow?utm_source=x');
     assert.equal(await sheet(page).getByLabel('Name', { exact: true }).inputValue(), 'Nemo fillo pillow');
     await sheet(page).getByLabel('Price at Bcf').fill('$59.95'); await sheet(page).locator('.ch', { hasText: 'Camp pillow' }).click(); await button(sheet(page), 'Add option').click(); await toast(page, 'Nemo fillo pillow added'); await settle(page);
@@ -272,7 +272,7 @@ const checks = {
   },
 
   async 'a price drop is shown on the thing, not announced'({ page, start }) {
-    await start(sample()); assert.equal(await h1(page), 'What’s caught your eye'); assert.match(await row(page, 'Garmin').innerText(), /\$549\s*down \$100/);
+    await start(sample()); assert.equal(await h1(page), 'Caught your eye'); assert.match(await row(page, 'Garmin').innerText(), /\$549\s*down \$100/);
     const first = await page.locator('#scr').evaluate(e => [...e.children].map(c => c.className).slice(0, 4)); assert.deepEqual(first, ['top', 'chips', 'sec', 'rw'], 'nothing comes before the list');
     await row(page, 'Garmin').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Down \$100 since/);
   },
@@ -295,7 +295,7 @@ const checks = {
 
   async 'opens with no signal'({ page, start, state }) {
     await start(withKits()); await page.evaluate(() => navigator.serviceWorker.ready); await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the service worker takes over');
-    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.equal(await h1(page), 'What’s caught your eye'); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
+    state.down = true; await page.reload(); await page.locator('h1').waitFor(); assert.equal(await h1(page), 'Caught your eye'); assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Gelasio'); }), true);
     await row(page, 'Jetboil').locator('.op').click(); await settle(page); await button(sheet(page), 'Got it').click(); await toast(page, 'Got it');
   },
 };

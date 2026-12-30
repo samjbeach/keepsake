@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { haptic, SHEET_AWAY, useApp } from '@/app/state';
 import { have, unhave } from '@/lib/actions';
-import { ago, count } from '@/lib/format';
+import { age, ago, count } from '@/lib/format';
 import { aud } from '@/lib/pricing';
 import type { Thing } from '@/lib/things';
 import { Icon } from './icons';
@@ -51,7 +51,8 @@ function about(t: Thing, inKit: boolean) {
   if (t.state === 'passed') return `Decided against ${ago(t.passedAt)}${t.why ? `: ${t.why}` : ''}`;
   const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
   const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? inKit ? '' : 'Yours' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
-  const text = [what, where].filter(Boolean).join(', ');
+  const saved = !inKit && t.state !== 'have' ? `saved\u00a0${age(t.createdAt)}` : '';
+  const text = [what, where, saved].filter(Boolean).join(', ');
   return /^[\w-]+\./.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -63,7 +64,7 @@ export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; 
   return <div className="rw" data-g={t.id}>
     <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
       <Tile thing={t}/>
-      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b><span>{about(t, inKit)}</span></span>
+      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}</span></span>
       {price != null && <span className="pr num">{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}{t.drop > 0 && <small>down {aud(t.drop)}</small>}</span>}
     </button>
     {picking ? <span className={`ck box ${on ? 'on' : ''}`} onClick={toggle}><i><Icon name="ok"/></i></span> : inKit && <Check thing={t}/>}
