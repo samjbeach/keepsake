@@ -3,7 +3,7 @@
 A private place to keep what catches your eye and what you already have, so you can be more deliberate about what you buy. Saving something here isn't a plan to buy it. Made for a phone. It installs as an Android app from Chrome and works offline.
 
 - **Finds** are things that caught your eye: a specific product with shops and prices in AUD, or a **placeholder** like "water filter" for when you don't know which one yet.
-- **Projects** compare options for one thing. Add an option to a placeholder and it becomes a project; pick one and it's settled.
+- **Shortlists** compare options for one thing. Make one from the Finds page and tick the finds that belong on it, or add an option to a placeholder. Pick one and it's settled.
 - **Notes** are for why something caught your eye. They show in the list, beside how long ago you saved it.
 - **Reviews and links** on anything's page keep YouTube videos and articles worth coming back to. Paste a link; a video brings its own picture, title and channel.
 - **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them.
@@ -78,6 +78,7 @@ npm run test:browser   # the built app in a phone-sized Chromium; needs Playwrig
 - `lib/store.ts` saves to the phone. `lib/things.ts` works out everything the screens show from what's saved. `lib/actions.ts` is what each tap changes.
 - `lib/graph.ts` works out the price graph, which opens on the lowest price and when it was; touch it to read any other time. It also says how much of the time a thing has been at its current price or lower, because a "sale" that's on half the time is just the price.
 - `lib/importer.ts` reads shop pages and `lib/check.ts` re-checks prices, both through `worker/import-relay.js`.
+- A shortlist is stored as a `project`, its name before the app called it that, so older backups still restore.
 - `lib/links.ts` tidies saved links and finds their titles.
 - `service-worker.js` is the offline cache; the build adds the file list.
 

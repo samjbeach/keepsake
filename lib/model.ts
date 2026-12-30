@@ -32,10 +32,10 @@ export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it
 /**
  * Something described by name rather than by product: "water filter".
  * With no options it is a placeholder. With options (items whose projectId points here)
- * it is a project being decided. It counts as owned once an option is chosen, or once
+ * it is a shortlist, which is what the app calls a project. It counts as owned once an option is chosen, or once
  * haveAt is set because you simply have one.
  */
-export const projectSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(80, 'Keep the name to 80 characters.'), notes: z.string().max(4000).default(''), tags, pinned: z.boolean().default(false), haveAt: when.nullish(), chosenId: id.nullish(), passedAt, passedWhy, links, art, tint });
+export const projectSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(80, 'Keep the name to 80 characters.'), notes: z.string().max(4000).default(''), tags, pinned: z.boolean().default(false), haveAt: when.nullish(), chosenId: id.nullish(), /** Made as a shortlist, so it stays one while there's nothing on it. */ shortlist: z.boolean().default(false), passedAt, passedWhy, links, art, tint });
 
 /** A tray of things that go together. Lines are ids of items or projects, and one thing can be in many kits. */
 export const kitSchema = z.object({ id, name: z.string().trim().min(1, 'Give the kit a name.').max(80, 'Keep the name to 80 characters.'), ground: z.number().int().min(0).max(3).default(0), lines: z.array(id).max(500, 'A kit can hold up to 500 things.').transform(l => [...new Set(l)]) });
@@ -51,7 +51,7 @@ export type Data = { items: Item[]; projects: Project[]; kits: Kit[] };
 
 const fresh = (): Saved & { id: string } => ({ id: crypto.randomUUID(), revision: 0, createdAt: new Date().toISOString() });
 export const newItem = (o: Partial<Item> & { name: string }): Item => ({ ...fresh(), image: '', notes: '', tags: [], projectId: null, archivedAt: null, passedAt: null, passedWhy: '', links: [], pinned: false, art: '', tint: '', offers: [], ...o });
-export const newProject = (o: Partial<Project> & { name: string }): Project => ({ ...fresh(), notes: '', tags: [], pinned: false, haveAt: null, chosenId: null, passedAt: null, passedWhy: '', links: [], art: '', tint: '', ...o });
+export const newProject = (o: Partial<Project> & { name: string }): Project => ({ ...fresh(), notes: '', tags: [], pinned: false, haveAt: null, chosenId: null, shortlist: false, passedAt: null, passedWhy: '', links: [], art: '', tint: '', ...o });
 export const newKit = (o: Partial<Kit> & { name: string }): Kit => ({ ...fresh(), ground: 0, lines: [], ...o });
 
 export const latest = (o: Offer): Point | undefined => o.history[o.history.length - 1];

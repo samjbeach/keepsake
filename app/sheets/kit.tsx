@@ -4,12 +4,12 @@ import { Tile } from '@/components/picture';
 import { discard, have, intoProject, setInKit } from '@/lib/actions';
 import { count, findLink } from '@/lib/format';
 import { newKit, newProject } from '@/lib/model';
-import { allTags, buildWorld, hasTag, type Thing } from '@/lib/things';
+import { allTags, buildWorld, hasTag, isShortlist, type Thing } from '@/lib/things';
 import { GROUNDS } from '../kits';
 import { haptic, SHEET_AWAY, useApp } from '../state';
-import { useDraft } from './parts';
+import { PickRow, useDraft } from './parts';
 
-const status = (t: Thing) => t.state === 'have' ? 'Have' : t.state === 'deciding' ? count(t.options.length, 'option') : t.state === 'gap' ? 'Placeholder' : 'In Finds';
+const status = (t: Thing) => t.state === 'have' ? 'Have' : t.state === 'deciding' ? count(t.options.length, 'option') : isShortlist(t) ? 'No options yet' : t.state === 'gap' ? 'Placeholder' : 'In Finds';
 
 /** Search what's saved, or type something new. Taps are saved as you go. */
 export function PickSheet({ id }: { id: string }) {
@@ -31,7 +31,7 @@ export function PickSheet({ id }: { id: string }) {
     <form onSubmit={e => { e.preventDefault(); add(false); }}><input className="fd" data-focus aria-label="Search your things, or type a new one" placeholder="Search, or type a new one" autoComplete="off" enterKeyHint="done" value={text} onChange={e => setText(e.target.value)}/></form>
     {preview && <><div className="pv"><Tile thing={preview}/><p><b>{text.trim()}</b>{findLink(text) ? 'Saves this product and adds it here.' : 'New. No product needed.'}</p></div><div className="inl ev">{findLink(text) ? <button className="sm dk" onClick={() => add(false)}>Next</button> : <><button className="sm" onClick={() => add(true)}>Have it</button><button className="sm dk" onClick={() => add(false)}>Need it</button></>}</div></>}
     {tags.length > 0 && <div className="chips" style={{ marginTop: 10 }}>{tags.map(t => <button className="ch" key={t} aria-pressed={shown === t} onClick={() => setTag(shown === t ? '' : t)}>{t}</button>)}</div>}
-    {list.map(t => { const on = t.kits.some(k => k.id === id); return <div className="rw" key={t.id}><button className="op" aria-pressed={on} onClick={() => toggle(t)}><Tile thing={t}/><span className="tx"><b>{t.name}</b><span>{status(t)}</span></span><span className={`ck box ${on ? 'on' : ''}`}><i><Icon name="ok"/></i></span></button></div>; })}
+    {list.map(t => <PickRow key={t.id} thing={t} about={status(t)} on={t.kits.some(k => k.id === id)} toggle={() => toggle(t)}/>)}
     {!list.length && !q && <p className="emp">Nothing saved yet. Type the first thing this kit needs.</p>}
   </div><div className="sf"><button className="go" onClick={close}>Done</button></div></>;
 }
@@ -65,15 +65,13 @@ export function NewKitSheet({ ids }: { ids?: string[] }) {
 }
 
 export function BulkSheet({ ids }: { ids: string[] }) {
-  const { world, act, close, push, select } = useApp(), [name, setName] = useState(''), things = ids.flatMap(i => world.things.get(i) ?? []);
+  const { world, act, close, push, select } = useApp(), things = ids.flatMap(i => world.things.get(i) ?? []);
   const products = things.every(t => t.item), open = things.filter(t => t.state === 'want' || t.state === 'gap'), n = count(things.length, 'thing');
   const finish = (run: () => void) => { haptic(10); close(); select(null); setTimeout(run, SHEET_AWAY); };
-  const project = (e: FormEvent) => { e.preventDefault(); const made = newProject({ name: name.trim() }); if (made.name) finish(() => void act(d => intoProject(d, ids, made), `${n} in ${made.name}`)); };
   const undecided = things.every(t => t.state !== 'have' && t.state !== 'passed');
   return <><div className="sb"><h2>{n}</h2>
     <div className="sec" style={{ paddingTop: 0 }}><h3>Add to a kit</h3></div><div className="chips wrap">{world.kits.map(({ kit }) => <button className="ch" key={kit.id} onClick={() => finish(() => void act(d => setInKit(d, kit.id, ids, true), `${n} added to ${kit.name}`))}><span>{kit.name}</span></button>)}<button className="ch" onClick={() => push({ k: 'newkit', ids })}><Icon name="plus"/>New kit</button></div>
-    {products && things.some(t => t.state !== 'have') && <><div className="sec"><h3>Compare in a project</h3></div><div className="chips wrap">{world.open.filter(t => t.project).map(t => <button className="ch" key={t.id} onClick={() => finish(() => void act(d => intoProject(d, ids, t.project!), `${n} added to ${t.name}`))}><span>{t.name}</span></button>)}</div>
-      <form className="inl" onSubmit={project}><input className="fd" aria-label="New project" placeholder="New project" maxLength={80} autoComplete="off" value={name} onChange={e => setName(e.target.value)}/><button className="sm" disabled={!name.trim()}>Create</button></form></>}
+    {products && things.some(t => t.state !== 'have') && <><div className="sec"><h3>Put on a shortlist</h3></div><div className="chips wrap">{world.open.filter(t => t.project).map(t => <button className="ch" key={t.id} onClick={() => finish(() => void act(d => intoProject(d, ids, t.project!), `${n} added to ${t.name}`))}><span>{t.name}</span></button>)}<button className="ch" onClick={() => push({ k: 'shortlist', ids })}><Icon name="plus"/>New shortlist</button></div></>}
     {things.some(t => t.image && t.picture) && <><div className="sec"><h3>Picture</h3></div><div className="chips wrap">{([['photo', 'Photo everywhere'], ['drawing', 'Drawing everywhere'], ['', 'Photo in lists, drawing in kits']] as const).map(([kind, label]) => <button className="ch" key={kind} onClick={() => finish(() => void act(d => ({ items: d.items.filter(i => ids.includes(i.id)).flatMap(i => { const t = world.things.get(i.id)!, art = kind === 'drawing' ? t.picture : kind; return t.image && t.picture ? [{ ...i, art }] : []; }) }), 'Pictures changed'))}><span>{label}</span></button>)}</div></>}
     {undecided && <button className="tb" style={{ marginTop: 14 }} onClick={() => push({ k: 'pass', ids })}>Decided against {things.length > 1 ? 'these' : 'this'}</button>}
   </div><div className="sf"><button className="go alt" onClick={() => finish(() => void act(d => discard(d, things), `${n} removed`))}>Remove</button>{open.length === things.length && <button className="go" onClick={() => finish(() => void act(d => have(d, things), `Got ${n}`))}><Icon name="ok"/>Got them</button>}</div></>;

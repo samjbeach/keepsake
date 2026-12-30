@@ -6,6 +6,7 @@ import { LinkSheet } from './links';
 import { PassedSheet, PassSheet } from './pass';
 import { SearchSheet } from './search';
 import { SettingsSheet } from './settings';
+import { ShortlistSheet } from './shortlist';
 import { ShopSheet } from './shop';
 import { MoreSheet, PictureSheet, ThingSheet } from './thing';
 
@@ -21,6 +22,7 @@ function Body({ sheet: s }: { sheet: OpenSheet }) {
     case 'kit': return <KitSheet id={s.kit}/>;
     case 'bulk': return <BulkSheet ids={s.ids}/>;
     case 'newkit': return <NewKitSheet ids={s.ids}/>;
+    case 'shortlist': return <ShortlistSheet id={s.id} ids={s.ids} tags={s.tags}/>;
     case 'pass': return <PassSheet ids={s.ids}/>;
     case 'passed': return <PassedSheet/>;
     case 'search': return <SearchSheet/>;

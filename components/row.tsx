@@ -4,11 +4,11 @@ import { have, unhave } from '@/lib/actions';
 import { age, ago, count } from '@/lib/format';
 import { lastSeen } from '@/lib/model';
 import { aud } from '@/lib/pricing';
-import type { Thing } from '@/lib/things';
+import { isShortlist, type Thing } from '@/lib/things';
 import { Icon } from './icons';
 import { Tile } from './picture';
 
-/** "I've got this", from a kit or from the thing itself. A project asks which one first. */
+/** "I've got this", from a kit or from the thing itself. A shortlist asks which one first. */
 export function useGot() {
   const { act, open, sheets, close, world } = useApp();
   return (thing: Thing) => {
@@ -64,7 +64,7 @@ export function Flag({ thing }: { thing: Thing }) {
 function about(t: Thing, inKit: boolean) {
   if (t.state === 'passed') return `Decided against ${ago(t.passedAt)}${t.why ? `: ${t.why}` : ''}`;
   const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
-  const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? inKit ? '' : 'Yours' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
+  const what = t.chosen ? `${t.name}, chosen` : t.state === 'deciding' ? count(t.options.filter(o => o.state !== 'have').length, 'option') : isShortlist(t) ? 'No options yet' : t.state === 'gap' ? 'Placeholder' : t.state === 'have' ? inKit ? '' : 'Yours' : t.best ? t.best.offer.shop : t.unpriced ? 'AUD rate needed' : t.item?.offers[0]?.shop ?? 'No price yet';
   const text = [what, where].filter(Boolean).join(', ');
   return /^[\w-]+\./.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
 }

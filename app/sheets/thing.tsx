@@ -5,15 +5,15 @@ import { Flag, Row, useByHand, useGot } from '@/components/row';
 import { convert, discard, have, intoProject, patch, unhave, unpass } from '@/lib/actions';
 import { age, ago, count, day, findLink } from '@/lib/format';
 import { spans, usual } from '@/lib/graph';
-import { latest, newItem, parseTags, webUrl } from '@/lib/model';
+import { latest, newItem, webUrl } from '@/lib/model';
 import { matchPicture } from '@/lib/pictures';
 import { aud, money, pointAud } from '@/lib/pricing';
-import { alike, allTags, sameKind, type Thing } from '@/lib/things';
+import { alike, isShortlist, sameKind, type Thing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
 import { Graph } from './graph';
 import { Links } from './links';
-import { KitChips, useDraft } from './parts';
+import { KitChips, TagPicker, useDraft } from './parts';
 
 function Hero({ thing }: { thing: Thing }) {
   const { push } = useApp(), look = useLook(thing, thing.item ? 'photo' : 'drawing');
@@ -41,7 +41,7 @@ function Decide({ thing: t }: { thing: Thing }) {
   const { push } = useApp();
   return <button className="go alt" onClick={() => push({ k: 'pass', ids: [t.id] })}>Decided against</button>;
 }
-/** Options you've ruled out stay with their project, out of the way. */
+/** Options you've ruled out stay with their shortlist, out of the way. */
 function RuledOut({ thing: t }: { thing: Thing }) {
   return t.passed.length ? <><div className="sec"><h3>Decided against</h3></div>{t.passed.map(o => <Row key={o.id} thing={o} plain/>)}</> : null;
 }
@@ -89,7 +89,7 @@ function Product({ thing: t }: { thing: Thing }) {
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>Move back to finds</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>Got it</button></>}</div></>;
 }
 
-/** A name, or a link, becomes an option for this project. */
+/** A name, or a link, becomes an option on this shortlist. */
 function AddOption({ thing, focus }: { thing: Thing; focus?: boolean }) {
   const { act, push } = useApp(), [text, setText] = useState('');
   const submit = (e: FormEvent) => {
@@ -100,17 +100,21 @@ function AddOption({ thing, focus }: { thing: Thing; focus?: boolean }) {
   };
   return <form className="inl" onSubmit={submit}><input className="fd" data-focus={focus || undefined} aria-label="Add an option by name or link" placeholder="Its name, or a link" autoComplete="off" enterKeyHint="done" value={text} onChange={e => setText(e.target.value)}/><button className="sm" disabled={!text.trim()}>Add</button></form>;
 }
+function FromFinds({ thing: t }: { thing: Thing }) {
+  const { world, push } = useApp();
+  return world.open.some(o => o.item) || t.options.length ? <button className="tb" onClick={() => push({ k: 'shortlist', id: t.id })}>Choose from your finds</button> : null;
+}
 
 function Placeholder({ thing: t }: { thing: Thing }) {
-  const { world, act } = useApp(), got = useGot(), owned = t.state === 'have', against = t.state === 'passed';
+  const { world, act } = useApp(), got = useGot(), owned = t.state === 'have', against = t.state === 'passed', list = isShortlist(t);
   const near = owned || against ? [] : world.open.filter(o => o.state === 'want' && !o.of && (alike(t, o) || (t.picture && o.picture === t.picture))).slice(0, 3);
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
-    {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : `A placeholder, saved ${age(t.createdAt)}. It holds a spot until you know which one.`}</p>}
+    {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : list ? `Nothing on it yet. Saved ${age(t.createdAt)}.` : `A placeholder, saved ${age(t.createdAt)}. It holds a spot until you know which one.`}</p>}
     {!owned && !against && <Similar thing={t}/>}
     <Notes thing={t}/>
-    {!owned && !against && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
-      {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? `${aud(o.price)}, lowest ${aud(o.low!)}` : 'In Finds'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
+    {!owned && !against && <><div className="sec"><h3>{list ? 'Add an option' : 'Seen one you like?'}</h3></div><AddOption thing={t}/>
+      {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? `${aud(o.price)}, lowest ${aud(o.low!)}` : 'In Finds'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}<FromFinds thing={t}/></>}
     <Links thing={t}/>
     <RuledOut thing={t}/>
     {!against && <KitChips thing={t}/>}
@@ -140,7 +144,7 @@ function Compare({ thing: t, ask }: { thing: Thing; ask?: boolean }) {
     <div className="rail">{t.options.map(o => <Option key={o.id} option={world.things.get(o.id)!} chosen={t.chosen?.id === o.id} shut={against}/>)}</div>
     {settled || t.state === 'have' ? <button className="tb" onClick={reopen} style={{ marginTop: 10 }}>Keep looking</button> : !against && <div className="tbs"><button className="tb" onClick={other}>I got something else</button><button className="tb" onClick={() => push({ k: 'pass', ids: [t.id] })}>Decided against all of them</button></div>}
     <Notes thing={t}/>
-    {t.state !== 'have' && !against && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/></>}
+    {t.state !== 'have' && !against && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/><FromFinds thing={t}/></>}
     <Links thing={t}/>
     <RuledOut thing={t}/>
     {!against && <KitChips thing={t}/>}
@@ -156,17 +160,17 @@ export function ThingSheet({ id, ask }: { id: string; ask?: boolean }) {
 export function MoreSheet({ id }: { id: string }) {
   const { world, act, pop, push, close, sheets } = useApp(), t = world.things.get(id);
   const name = useDraft(t?.name ?? '', value => { if (value.trim() && t) void act(d => patch(d, t, { name: value.trim() })); });
-  const tags = useDraft(t?.tags.join(', ') ?? '', value => { if (t) void act(d => patch(d, t, { tags: parseTags(value) })); });
   if (!t) return null;
-  const mine = parseTags(tags.bind.value), open = t.state !== 'have' && t.state !== 'passed', known = allTags([...world.things.values()]).filter(x => !mine.includes(x)).slice(0, 12), project = t.of;
+  const open = t.state !== 'have' && t.state !== 'passed', project = t.of;
   const later = (run: () => void) => { close(); setTimeout(run, SHEET_AWAY); };
+  // Only what this tap changed, so two quick ones both count.
+  const retag = (next: string[]) => void act(d => { const now = (d.items.find(i => i.id === id) ?? d.projects.find(p => p.id === id))?.tags ?? []; return patch(d, t, { tags: [...new Set([...now.filter(x => next.includes(x) || !t.tags.includes(x)), ...next.filter(x => !t.tags.includes(x))])] }); });
   // The sheet underneath shows the old record, so converting closes both.
   const turn = () => later(() => void act(d => convert(d, t), t.item ? `${t.name} is a placeholder now` : `${t.name} is a product now`));
   return <><div className="sb">
-    <h2>{t.item ? 'Details' : t.options.length ? 'Project' : 'Placeholder'}</h2>
+    <h2>{t.item ? 'Details' : t.options.length || isShortlist(t) ? 'Shortlist' : 'Placeholder'}</h2>
     <label className="lb" htmlFor="rename" style={{ paddingTop: 0 }}>Name</label><input className="fd" id="rename" autoComplete="off" maxLength={t.item ? 200 : 80} {...name.bind}/>
-    <label className="lb" htmlFor="tags">Tags <small>separated by commas</small></label><input className="fd" id="tags" autoComplete="off" autoCapitalize="off" {...tags.bind}/>
-    {known.length > 0 && <div className="chips wrap" style={{ paddingTop: 10 }}>{known.map(x => <button className="ch" key={x} onClick={() => { haptic(5); tags.set([...mine, x].join(', ')); void act(d => patch(d, t, { tags: [...mine, x] })); }}><Icon name="plus"/>{x}</button>)}</div>}
+    <div className="lb">Tags</div><TagPicker tags={t.tags} set={retag}/>
     <div style={{ paddingTop: 12 }}>
       <div className="shop"><Tile thing={t.chosen ?? t}/><span className="n">Picture</span><button className="sm" onClick={() => push({ k: 'picture', id })}>Change</button></div>
       {open && <div className="shop"><span className="n">{project ? `Keep first in ${project.name}` : 'Keep at the top of the list'}</span><button className={`ck ${t.pinned ? 'on' : ''}`} style={{ marginRight: 0 }} aria-pressed={t.pinned} aria-label={project ? `Keep first in ${project.name}` : 'Keep at the top of the list'} onClick={() => { haptic(6); void act(d => patch(d, t, { pinned: !t.pinned })); }}><i><Icon name="ok"/></i></button></div>}
@@ -174,7 +178,7 @@ export function MoreSheet({ id }: { id: string }) {
       {t.project && !t.options.length && !t.passed.length && <div className="shop"><span className="n">This is one exact product<small>So you can give it shops and prices</small></span><button className="sm" onClick={turn}>Switch</button></div>}
       {t.item && !project && !t.item.offers.length && !t.image && <div className="shop"><span className="n">This isn’t one exact product<small>Makes it a placeholder you can add options to</small></span><button className="sm" onClick={turn}>Switch</button></div>}
     </div>
-    {open && <p className="hint">Remove deletes it for good. To keep a record, choose Decided against instead.</p>}
+    {open && <p className="hint">{t.options.length ? 'Remove deletes the shortlist, and what’s on it goes back to Finds.' : 'Remove deletes it for good.'} To keep a record, choose Decided against instead.</p>}
   </div><div className="sf">
     <button className="go alt" onClick={() => later(() => void act(d => discard(d, [t]), t.options.length + t.passed.length ? `${t.name} removed. Its options are still saved` : `${t.name} removed`))}>Remove</button>
     <button className="go" onClick={sheets.length > 1 ? pop : close}>Done</button>

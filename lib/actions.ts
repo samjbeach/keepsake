@@ -48,6 +48,13 @@ export function intoProject(d: Data, ids: string[], target: Project): Batch {
   return { items, kits, ...(target.revision ? {} : { projects: [target] }) };
 }
 
+/** Sets which finds are on a shortlist. Any taken off go back to Finds; ones you own or decided against stay with it. */
+export function setOptions(d: Data, target: Project, ids: string[]): Batch {
+  const on = intoProject(d, ids.filter(id => item(d, id)?.projectId !== target.id), target);
+  const off = d.items.filter(i => i.projectId === target.id && !i.archivedAt && !i.passedAt && !ids.includes(i.id)).map(i => ({ ...i, projectId: null }));
+  return { ...on, items: [...on.items!, ...off], projects: [{ ...target, shortlist: true }] };
+}
+
 /** A placeholder that turned out to be one exact product, or a bookmark that never was one. */
 export function convert(d: Data, t: Thing): Batch {
   const p = t.project && project(d, t.id), i = t.item && item(d, t.id);

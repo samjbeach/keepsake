@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Icon } from '@/components/icons';
+import { Tile } from '@/components/picture';
 import { setInKit } from '@/lib/actions';
 import type { PriceDraft } from '@/lib/format';
-import type { Thing } from '@/lib/things';
+import { parseTags } from '@/lib/model';
+import { allTags, type Thing } from '@/lib/things';
 import { haptic, useApp } from '../state';
 
 /** A field that saves itself when you leave it, close the sheet or switch apps. */
@@ -25,6 +27,24 @@ export function KitChips({ thing }: { thing: Thing }) {
     // A chosen option can be in a kit through its project, so taking it out takes both.
     return <button key={kit.id} className="ch" aria-pressed={on} onClick={() => { haptic(6); void act(d => setInKit(d, kit.id, on && thing.of ? [thing.id, thing.of.id] : [thing.id], !on)); }}>{on && <Icon name="ok"/>}<span>{kit.name}</span></button>;
   })}<button className="ch" onClick={() => push({ k: 'newkit', ids: [thing.id] })}><Icon name="plus"/>New kit</button></div></>;
+}
+
+/** Tap the tags you use, or type a new one. Leaving the field keeps what you typed. */
+export function TagPicker({ tags, set }: { tags: string[]; set: (tags: string[]) => void }) {
+  const { world } = useApp(), all = [...world.things.values()], uses = (tag: string) => all.filter(t => t.tags.includes(tag)).length;
+  // One you've just taken off stays in reach, even if nothing else has it.
+  const [here, setHere] = useState(tags), known = allTags(all).sort((a, b) => uses(b) - uses(a)).slice(0, 16).sort();
+  const add = (text: string) => { const more = parseTags(text); draft.set(''); setHere(h => [...h, ...more]); if (more.some(t => !tags.includes(t))) set([...new Set([...tags, ...more])]); };
+  const draft: ReturnType<typeof useDraft> = useDraft('', add);
+  return <div className="chips wrap" role="group" aria-label="Tags">{[...new Set([...known, ...here, ...tags])].map(t => {
+    const on = tags.includes(t);
+    return <button type="button" className="ch" key={t} aria-pressed={on} onClick={() => { haptic(5); set(on ? tags.filter(x => x !== t) : [...tags, t]); }}>{on && <Icon name="ok"/>}<span>{t}</span></button>;
+  })}<label className="ch ty"><Icon name="plus"/><input aria-label="New tag" placeholder="New tag" maxLength={32} autoComplete="off" autoCapitalize="off" enterKeyHint="done" {...draft.bind} onChange={e => e.target.value.includes(',') ? add(e.target.value) : draft.set(e.target.value)} onKeyDown={e => { if (e.key !== 'Enter') return; e.preventDefault(); /* It never saves the whole form. */ if (draft.bind.value) add(draft.bind.value); else e.currentTarget.blur(); }}/></label></div>;
+}
+
+/** A row with a box, for choosing several. */
+export function PickRow({ thing, about, on, toggle }: { thing: Thing; about: string; on: boolean; toggle: () => void }) {
+  return <div className="rw"><button type="button" className="op" aria-pressed={on} onClick={toggle}><Tile thing={thing}/><span className="tx"><b>{thing.name}</b><span>{about}</span></span><span className={`ck box ${on ? 'on' : ''}`}><i><Icon name="ok"/></i></span></button></div>;
 }
 
 const COMMON = ['NZD', 'USD', 'EUR', 'GBP', 'JPY', 'CAD'];

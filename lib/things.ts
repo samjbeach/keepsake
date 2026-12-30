@@ -122,6 +122,8 @@ export function sortThings(list: Thing[], sort: Sort) {
   };
   return [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || by[sort](a, b) || by.new(a, b));
 }
+/** Something you're choosing between options for, even if there are none on it right now. Any other gap is a placeholder. */
+export const isShortlist = (t: Thing) => t.state === 'deciding' || (t.state === 'gap' && (t.project!.shortlist || t.passed.length > 0));
 export const allTags = (list: Thing[]) => [...new Set(list.flatMap(t => [...t.tags, ...t.options.flatMap(o => o.tags)]))].sort();
 export const hasTag = (thing: Thing, tag: string) => !tag || thing.tags.includes(tag) || thing.options.some(o => o.tags.includes(tag));
 export function search(things: Iterable<Thing>, query: string) {

@@ -10,7 +10,7 @@ import type { Batch } from '@/lib/store';
 import { alike, buildWorld, sameKind, sameThing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
-import { PriceFields } from './parts';
+import { PriceFields, TagPicker } from './parts';
 
 type Props = { text?: string; name?: string; project?: string; kit?: string; hint?: string };
 
@@ -18,7 +18,7 @@ type Props = { text?: string; name?: string; project?: string; kit?: string; hin
 export function AddSheet({ text: first = '', name: givenName = '', project: forProject = '', kit: forKit = '', hint = '' }: Props) {
   const { world, data, act, close, push, go, view, canRead, getRates } = useApp();
   const [text, setText] = useState(first), [typed, setTyped] = useState<string | null>(givenName || null), [image, setImage] = useState(''), [art, setArt] = useState({ art: '', tint: '' }), [picking, setPicking] = useState(false), [shop, setShop] = useState(''), [price, setPrice] = useState(blankPrice);
-  const [notes, setNotes] = useState(''), [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject);
+  const [notes, setNotes] = useState(''), [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject), [tags, setTags] = useState(() => world.things.get(forProject)?.tags ?? []);
   const [reading, setReading] = useState(false), [unread, setUnread] = useState(''), [note, setNote] = useState(hint), [error, setError] = useState(''), [saving, setSaving] = useState(false);
 
   const found = findLink(text); let url = '';
@@ -28,6 +28,9 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   // The decision may have been about the whole project this was an option for.
   const was = saved && world.things.get(saved.id), gone = [was, was?.of && world.things.get(was.of.id)].find(t => t?.state === 'passed');
   const target = world.things.get(project), places = world.open.filter(t => t.project).map(t => ({ t, n: alike({ name }, t) })).sort((a, b) => b.n - a.n).slice(0, 8);
+
+  // An option starts with its shortlist's tags, where you can see them and take them off.
+  const compare = (id: string) => { const was = target?.tags ?? [], next = id === project ? '' : id; setProject(next); setTags(t => [...new Set([...t.filter(x => !was.includes(x)), ...world.things.get(next)?.tags ?? []])]); };
 
   // With a relay set up, the shop's own page fills in the rest. Anything you've typed is left alone.
   const touched = useRef({ name: false, price: false }); // A shared title is only a guess, so the page can replace it.
@@ -60,10 +63,10 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
         const point = toPoint(price, price.currency !== 'AUD' && !price.rate ? await getRates() : {});
         if (point && !shop.trim()) throw new Error('Which shop is that price from?');
         const offer: Offer = { id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] };
-        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [unread ? miss(offer, unread) : offer] : [] });
+        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: project || null, tags, offers: shop.trim() && (url || point) ? [unread ? miss(offer, unread) : offer] : [] });
         id = have || !project ? item.id : project; make = () => ({ items: [item] });
       } else {
-        const gap = newProject({ name: name.slice(0, 80), notes: notes.trim(), haveAt: at, ...art });
+        const gap = newProject({ name: name.slice(0, 80), notes: notes.trim(), tags, haveAt: at, ...art });
         id = gap.id; make = () => ({ projects: [gap] });
       }
       const chooses = product && have && project;
@@ -104,10 +107,11 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       {mine.length > 0 && <><p className="hint">You already have something like this.</p>{mine.map(t => <Row key={t.id} thing={t} plain/>)}</>}
       {same.map(t => <Row key={t.id} thing={t} plain/>)}
       <label className="lb" htmlFor="notes">{have ? 'Notes' : 'Why it caught your eye'} <small>optional</small></label><input className="fd" id="notes" autoComplete="off" maxLength={4000} value={notes} onChange={e => setNotes(e.target.value)}/>
+      <div className="lb">Tags <small>optional</small></div><TagPicker tags={tags} set={setTags}/>
       {!url && exact && <><label className="lb" htmlFor="at">Shop <small>optional</small></label><input className="fd" id="at" autoComplete="off" maxLength={120} value={shop} onChange={e => setShop(e.target.value)}/></>}
       {product && !have && <PriceFields draft={price} set={d => { touched.current.price = true; setPrice(d); }} label={url && shop ? `Price at ${shop}` : 'Price'}/>}
       <div className="seg" role="group" aria-label="Do you have it?"><button type="button" aria-pressed={!have} onClick={() => setHave(false)}>Want it</button><button type="button" aria-pressed={have} onClick={() => setHave(true)}>Have it</button></div>
-      {product && !forProject && places.length > 0 && <><div className="sec"><h3>Compare it in a project</h3></div><div className="chips wrap">{places.map(({ t }) => <button type="button" key={t.id} className="ch" aria-pressed={project === t.id} onClick={() => setProject(project === t.id ? '' : t.id)}>{project === t.id && <Icon name="ok"/>}<span>{t.name}</span></button>)}</div></>}
+      {product && !forProject && places.length > 0 && <><div className="sec"><h3>Put it on a shortlist</h3></div><div className="chips wrap">{places.map(({ t }) => <button type="button" key={t.id} className="ch" aria-pressed={project === t.id} onClick={() => compare(t.id)}>{project === t.id && <Icon name="ok"/>}<span>{t.name}</span></button>)}</div></>}
       {!(target && !have) && world.kits.length > 0 && <><div className="sec"><h3>Put it in a kit</h3></div><div className="chips wrap">{world.kits.map(({ kit }) => { const on = kits.includes(kit.id); return <button type="button" key={kit.id} className="ch" aria-pressed={on} onClick={() => setKits(on ? kits.filter(k => k !== kit.id) : [...kits, kit.id])}>{on && <Icon name="ok"/>}<span>{kit.name}</span></button>; })}</div></>}
     </>}
     {error && <p className="err" role="alert">{error}</p>}

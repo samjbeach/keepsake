@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lowest, spanAt, spans, ticks, usual } from '../lib/graph.ts';
-import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass } from '../lib/actions.ts';
+import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass, setOptions } from '../lib/actions.ts';
 import { applyReadings, dueOffers, miss, readPrices } from '../lib/check.ts';
 import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
@@ -10,7 +10,7 @@ import { byHand, newItem, newKit, newProject, type Data, type Offer, type Point 
 import { linkSource, linkTitle, thumbnail, tidyLink, videoId } from '../lib/links.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
 import { readBackup, type Batch } from '../lib/store.ts';
-import { buildWorld, sameKind, sameThing, search, sortThings } from '../lib/things.ts';
+import { buildWorld, sameKind, sameThing, search, sortThings, isShortlist } from '../lib/things.ts';
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
 const pt = (price: number, days = 0, more: Partial<Point> = {}): Point => ({ id: crypto.randomUUID(), price, currency: 'AUD', shipping: 0, audRate: 1, at: daysAgo(days), source: 'manual', ...more });
@@ -113,6 +113,15 @@ test('placeholders and products convert into each other and keep their kits', ()
   assert.equal(d.projects.length, 0); assert.equal(d.items[0].notes, 'the big one'); assert.deepEqual(d.kits[0].lines, [d.items[0].id]);
   d = apply(d, convert(d, buildWorld(d).things.get(d.items[0].id)!));
   assert.equal(d.items.length, 0); assert.deepEqual(d.projects[0].tags, ['travel']); assert.equal(d.projects[0].links[0].title, 'R'); assert.deepEqual(d.kits[0].lines, [d.projects[0].id]);
+});
+
+test('a shortlist stays one when it’s empty, and what’s on it can change', () => {
+  const made = newProject({ name: 'Tent', shortlist: true }), gap = newProject({ name: 'Torch' }), a = newItem({ name: 'A' }), b = newItem({ name: 'B' }), mine = newItem({ name: 'Mine', projectId: made.id, archivedAt: daysAgo(1) }), no = newItem({ name: 'No', projectId: gap.id, passedAt: daysAgo(1) }), kit = newKit({ name: 'Hike', lines: [a.id] });
+  let d = data({ projects: [made, gap], items: [a, b, mine, no], kits: [kit] }); const at = (id: string) => buildWorld(d).things.get(id)!, row = (id: string) => d.projects.find(p => p.id === id)!, on = (id: string) => d.items.filter(i => i.projectId === id).map(i => i.name).sort();
+  assert.deepEqual([made, gap, newProject({ name: 'X' })].map(p => isShortlist(buildWorld(data({ projects: [p] })).things.get(p.id)!)), [true, false, false]); assert.equal(isShortlist(at(gap.id)), true, 'ruling out its last option doesn’t undo it');
+  d = apply(d, setOptions(d, row(made.id), [a.id, b.id])); assert.deepEqual(on(made.id), ['A', 'B', 'Mine']); assert.deepEqual(d.kits[0].lines, [made.id]);
+  d = apply(d, setOptions(d, row(made.id), [b.id])); assert.deepEqual(on(made.id), ['B', 'Mine'], 'what you own stays with it');
+  d = apply(d, setOptions(d, row(gap.id), [])); assert.deepEqual(on(gap.id), ['No']); assert.equal(row(gap.id).shortlist, true);
 });
 
 test('moving finds into a project moves their place in kits', () => {

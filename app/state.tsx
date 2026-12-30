@@ -19,6 +19,7 @@ export type Sheet =
   | { k: 'pick' | 'kit'; kit: string }
   | { k: 'bulk' | 'pass'; ids: string[] }
   | { k: 'newkit'; ids?: string[] }
+  | { k: 'shortlist'; id?: string; ids?: string[]; tags?: string[] }
   | { k: 'search' | 'settings' | 'passed' };
 export type OpenSheet = Sheet & { n: number };
 type Toast = { text: string; action?: { label: string; run: () => void }; key: number };

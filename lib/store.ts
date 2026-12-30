@@ -78,7 +78,7 @@ export function onExternalChange(listener: () => void) {
 // Records from version 1 lack the newer fields.
 const filled = {
   items: (i: Item): Item => ({ ...i, tags: i.tags ?? [], projectId: i.projectId ?? null, passedWhy: i.passedWhy ?? '', links: i.links ?? [], pinned: i.pinned ?? false, art: i.art ?? '', tint: i.tint ?? '' }),
-  projects: (p: Project): Project => ({ ...p, notes: p.notes ?? '', tags: p.tags ?? [], passedWhy: p.passedWhy ?? '', links: p.links ?? [], pinned: p.pinned ?? false, art: p.art ?? '', tint: p.tint ?? '' }),
+  projects: (p: Project): Project => ({ ...p, notes: p.notes ?? '', tags: p.tags ?? [], shortlist: p.shortlist ?? false, passedWhy: p.passedWhy ?? '', links: p.links ?? [], pinned: p.pinned ?? false, art: p.art ?? '', tint: p.tint ?? '' }),
   kits: (k: Kit): Kit => k,
 };
 const newestFirst = (a: Row, b: Row) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
@@ -127,7 +127,7 @@ export async function commit(batch: Batch): Promise<{ data: Data; undo: Batch }>
     for (const { kind, row } of puts) {
       if (kind === 'items') {
         const item = row as Item, primary = primaryUrl(item);
-        if (item.projectId && !now.projects.has(item.projectId)) fail('That project no longer exists.');
+        if (item.projectId && !now.projects.has(item.projectId)) fail('That shortlist no longer exists.');
         if (primary && items.some(other => other.id !== item.id && primaryUrl(other) === primary)) fail('That link is already saved. Search for it to update it.');
       }
       if (kind === 'kits' && (row as Kit).lines.some(id => !now.items.has(id) && !now.projects.has(id))) fail('Something in that kit no longer exists. Try again.');
@@ -162,7 +162,7 @@ export function readBackup(text: string): Data & { exportedAt: string } {
     ids.add(row.id);
     return row;
   });
-  const projects = read<Project>('projects', 'A project', data.projects), projectIds = new Set(projects.map(p => p.id));
+  const projects = read<Project>('projects', 'A shortlist', data.projects), projectIds = new Set(projects.map(p => p.id));
   const items = read<Item>('items', 'A product', data.items).map(item => {
     if (item.projectId && !projectIds.has(item.projectId)) fail(`Missing project for ${item.name}.`);
     const offers = item.offers.map(o => ({ ...o, url: o.url ? webUrl(o.url) : '' })), primary = primaryUrl({ offers });

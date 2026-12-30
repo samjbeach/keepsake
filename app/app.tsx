@@ -69,7 +69,7 @@ function Shell() {
     const context = (document as any).modelContext; if (!context?.registerTool) return;
     const controller = new AbortController();
     const register = (tool: any) => { try { Promise.resolve(context.registerTool(tool, { signal: controller.signal })).catch(() => {}); } catch { /* Not supported. */ } };
-    register({ name: 'list_wishlist_products', description: 'Read saved products, projects, kits, offers and price history.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, untrustedContentHint: true }, execute: () => store.loadAll() });
+    register({ name: 'list_wishlist_products', description: 'Read saved products, shortlists (stored as projects), kits, offers and price history.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, untrustedContentHint: true }, execute: () => store.loadAll() });
     register({ name: 'start_wishlist_product', description: 'Open the form for saving something, with an optional URL. This does not save it.', inputSchema: { type: 'object', properties: { url: { type: 'string' } }, additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute: async (input: any) => { if (input?.url !== undefined && typeof input.url !== 'string') throw new Error('Expected an optional URL.'); open({ k: 'add', text: input?.url ? webUrl(input.url) : '' }); return { status: 'editor_open', saved: false }; } });
     return () => controller.abort();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
