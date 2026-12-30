@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lowest, spanAt, spans, ticks, usual } from '../lib/graph.ts';
 import { convert, discard, have, intoProject, pass, record, setInKit, unhave, unpass } from '../lib/actions.ts';
-import { applyReadings, dueOffers, readPrices } from '../lib/check.ts';
+import { applyReadings, dueOffers, miss, readPrices } from '../lib/check.ts';
 import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
-import { newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
+import { byHand, newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
 import { readBackup, type Batch } from '../lib/store.ts';
 import { buildWorld, sameKind, sameThing, search, sortThings } from '../lib/things.ts';
@@ -157,11 +157,25 @@ test('price checks record real moves and leave odd readings alone', async () => 
   assert.deepEqual(next.offers.map(o => o.history.length), [2, 1, 1, 1, 1]); assert.equal(next.offers[0].history[1].shipping, 10, 'shipping carries over');
   assert.ok(next.offers[1].checkedAt); assert.deepEqual([ok, missed], [2, 3]); assert.match(why[1], /AUD 9, which looks wrong/); assert.equal(why[2], 'Blocked');
   assert.equal(applyReadings(d, [read(one, 80, '')], {}).read, 1, 'no currency means the same as before');
-  assert.equal(dueOffers(buildWorld({ ...d, items: [next] })).length, 3, 'the two just read are not due');
+  assert.equal(dueOffers(buildWorld({ ...d, items: [next] })).length, 0, 'none is asked again the same day, read or not'); assert.equal(dueOffers(buildWorld({ ...d, items: [next] }), { now: Date.now() + 864e5 }).length, 5);
+  assert.deepEqual(next.offers.map(o => o.missed?.why ?? ''), ['', '', why[0], why[1], 'Blocked'], 'each shop remembers why');
   const owned = newItem({ name: 'B', archivedAt: daysAgo(1), offers: [shop('Six', pt(1, 9))] });
   assert.equal(dueOffers(buildWorld(data({ items: [owned] })), { force: true }).length, 0);
   let calls = 0; const due = dueOffers(buildWorld(d)), result = await readPrices(due, async () => { calls++; throw new Error('key'); }, () => true);
   assert.ok(calls <= 3, 'a broken relay is not asked again'); assert.equal(result.problem!.message, 'key');
+});
+
+test('knowing which prices only you can check', () => {
+  const read = (price: number, days: number) => pt(price, days, { source: 'import' }), again = (d: Data, offer: Offer, price: number | null) => ({ ...d, ...applyReadings(d, [{ item: d.items[0].id, offer: offer.id, url: offer.url, price, currency: 'AUD', why: price === null ? 'Blocked' : undefined }], {}) });
+  const typed = shop('Typed', pt(50, 9)), known = shop('Known', read(60, 9)), noLink = { ...shop('Market', pt(40, 9)), url: '' }, bare = { ...shop('Bare'), url: '' };
+  assert.deepEqual([typed, known, noLink, bare].map(byHand), [false, false, true, false], 'untried links get the benefit of the doubt');
+  assert.deepEqual([byHand(miss(typed, 'x')), byHand(miss(known, 'x')), byHand(miss(miss(known, 'x'), 'x'))], [true, false, true], 'one bad day is let go at a shop that has worked');
+  const project = newProject({ name: 'P' }), item = newItem({ name: 'A', projectId: project.id, offers: [typed] }); let d = data({ projects: [project], items: [item] });
+  const flags = () => { const w = buildWorld(d); return [w.things.get(item.id)!.byHand.length, w.things.get(project.id)!.byHand.length]; };
+  d = again(d, typed, null); assert.deepEqual(flags(), [1, 1], 'its project is flagged too');
+  const mine = record(d.items[0].offers[0], pt(45)); assert.ok(byHand(mine), 'typing a price doesn’t make the page readable'); assert.equal(mine.missed!.why, 'Blocked');
+  assert.deepEqual(buildWorld(apply(d, pass(d, [buildWorld(d).things.get(project.id)!]))).things.get(item.id)!.byHand, [], 'nothing to check once it’s decided');
+  d = again(d, typed, 48); assert.deepEqual(flags(), [0, 0], 'it clears itself when the page works again'); assert.ok(!('missed' in d.items[0].offers[0]));
 });
 
 test('reading shop pages', () => {

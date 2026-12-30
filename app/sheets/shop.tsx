@@ -19,7 +19,7 @@ export function ShopSheet({ id, offer: offerId }: { id: string; offer?: string }
       const url = link.trim() ? webUrl(findLink(link)?.url ?? link.trim()) : '', name = shop.trim();
       if (!name) throw new Error('Add the shop’s name.');
       if (item!.offers.some(o => o.id !== offerId && o.url && o.url === url)) throw new Error('That link is already here. Update its price instead.');
-      const point = toPoint(draft, draft.currency !== 'AUD' && !draft.rate ? await getRates() : {}), base: Offer = { id: crypto.randomUUID(), history: [], ...offer, shop: name, url };
+      const point = toPoint(draft, draft.currency !== 'AUD' && !draft.rate ? await getRates() : {}), base: Offer = { id: crypto.randomUUID(), history: [], ...offer, shop: name, url, missed: offer?.url === url ? offer.missed : undefined };
       const next = point ? record(base, point) : base;
       if (await change(offers => offer ? offers.map(o => o.id === offerId ? next : o) : [...offers, next])) { haptic(10); pop(); }
     } catch (e) { setError(e instanceof TypeError ? 'That link isn’t a full web address.' : (e as Error).message); }

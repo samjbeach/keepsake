@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { Tile, useLook } from '@/components/picture';
-import { Row, useGot } from '@/components/row';
+import { ByHand, Row, useGot } from '@/components/row';
 import { convert, discard, have, intoProject, patch, unhave, unpass } from '@/lib/actions';
 import { age, ago, count, day, findLink } from '@/lib/format';
 import { spans, usual } from '@/lib/graph';
@@ -57,7 +57,7 @@ function Shops({ thing }: { thing: Thing }) {
   return <>
     <div className="sec"><h3>Shops</h3><span className="inl" style={{ padding: 0 }}>{canRead && thing.state === 'want' && item.offers.some(o => o.url) && <button className="sm" style={{ height: 42 }} disabled={checking} onClick={() => void checkPrices(thing.id)}>{checking ? 'Checking' : 'Check now'}</button>}<button className="sm" style={{ height: 42 }} onClick={() => push({ k: 'shop', id: thing.id })}>Add a shop</button></span></div>
     {rows.map(({ offer, point, cost }) => <div className="shop" key={offer.id}>
-      <span className="n">{offer.url ? <a href={offer.url} target="_blank" rel="noopener noreferrer">{offer.shop}</a> : offer.shop}<small>{[!point ? 'No price yet' : `Checked ${ago(offer.checkedAt ?? point.at)}`, point && point.currency !== 'AUD' && money(point.price, point.currency), point?.shipping ? `with ${point.currency === 'AUD' ? aud(point.shipping) : money(point.shipping, point.currency)} shipping` : ''].filter(Boolean).join(', ')}</small></span>
+      <span className="n">{offer.url ? <a href={offer.url} target="_blank" rel="noopener noreferrer">{offer.shop}</a> : offer.shop}<small>{[!point ? 'No price yet' : `Checked ${ago(offer.checkedAt ?? point.at)}`, point && point.currency !== 'AUD' && money(point.price, point.currency), point?.shipping ? `with ${point.currency === 'AUD' ? aud(point.shipping) : money(point.shipping, point.currency)} shipping` : ''].filter(Boolean).join(', ')}</small>{canRead && thing.byHand.includes(offer) && <small className="by"><Icon name="flag"/><span>Check this one yourself. {offer.missed?.why ?? 'It has no link to read.'}</span></small>}</span>
       {cost ? <b className="num">{cost.estimated && '≈ '}{aud(cost.total)}</b> : point && <span className="bad">Rate needed</span>}
       <button className="sm" onClick={() => push({ k: 'shop', id: thing.id, offer: offer.id })}>{point ? 'Update' : 'Add price'}</button>
     </div>)}
@@ -111,7 +111,7 @@ function Option({ option: o, chosen, shut }: { option: Thing; chosen: boolean; s
   const { push } = useApp(), got = useGot(), look = useLook(o, 'photo');
   const shop = (o.best?.offer ?? o.item!.offers[0])?.shop;
   return <div className="opt"><button className="to" onClick={() => push({ k: 'thing', id: o.id })}><span className={`im ${look.photo ? 'photo' : ''}`}>{look.node}</span><h3>{o.pinned && <Icon name="pin" className="pin"/>}{o.name}</h3></button>
-    <span className="big num">{o.price != null ? <>{o.best!.estimated && '≈ '}{aud(o.price)}<small>lowest {aud(o.low!)}</small></> : 'No price'}</span>{shop && <span className="at">{shop}</span>}<p>{o.notes}</p>
+    <span className="big num">{o.price != null ? <>{o.best!.estimated && '≈ '}{aud(o.price)}<small>lowest {aud(o.low!)}</small></> : 'No price'}</span>{shop && <span className="at">{shop}</span>}<ByHand thing={o}/><p>{o.notes}</p>
     {chosen ? <span className="sm" style={{ display: 'grid', placeItems: 'center' }}>You got this</span> : shut ? null : o.state === 'have' ? <Choose option={o}/> : <button className="sm" onClick={() => got(o)}>Got this one</button>}</div>;
 }
 /** An option you already owned before the project was settled. */

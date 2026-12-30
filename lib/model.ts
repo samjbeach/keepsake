@@ -16,7 +16,8 @@ const passedAt = when.nullish(), passedWhy = z.string().max(500, 'Keep the reaso
 const art = z.string().max(40).default(''), tint = z.string().regex(/^(#[0-9a-f]{6})?$/).default('');
 
 export const pointSchema = z.object({ id, price: z.number().finite().nonnegative().max(1e9), currency: z.string().regex(/^[A-Z]{3}$/), shipping: z.number().finite().nonnegative().max(1e9).default(0), audRate: z.number().finite().positive().max(1e9).optional(), rateDate: z.string().max(32).optional(), at: when, source: z.enum(['manual', 'import']) });
-export const offerSchema = z.object({ id, shop: z.string().trim().min(1, 'Add the shop’s name.').max(120), url, history: z.array(pointSchema).max(2000), /** Last time the shop's page was read, whether or not the price had moved. */ checkedAt: when.optional() });
+export const offerSchema = z.object({ id, shop: z.string().trim().min(1, 'Add the shop’s name.').max(120), url, history: z.array(pointSchema).max(2000), /** Last time the shop's page was read, whether or not the price had moved. */ checkedAt: when.optional(),
+  /** Set while reading the shop's page keeps failing, and gone once it works. */ missed: z.object({ at: when, why: z.string().max(300), times: z.number().int().positive() }).optional() });
 
 /** One specific product. It is owned once archivedAt is set, and decided against once passedAt is. */
 export const itemSchema = z.object({ id, name: z.string().trim().min(1, 'Give it a name.').max(200), image: url, notes: z.string().max(4000), tags, projectId: id.nullable().default(null), archivedAt: when.nullish(), passedAt, passedWhy, pinned: z.boolean().default(false), art, tint, offers: z.array(offerSchema).max(40) }).superRefine((v, ctx) => {
@@ -49,4 +50,8 @@ export const newProject = (o: Partial<Project> & { name: string }): Project => (
 export const newKit = (o: Partial<Kit> & { name: string }): Kit => ({ ...fresh(), ground: 0, lines: [], ...o });
 
 export const latest = (o: Offer): Point | undefined => o.history[o.history.length - 1];
+/** When its price was last seen, by you or by Keepsake. */
+export const lastSeen = (o: Offer) => o.checkedAt ?? latest(o)?.at ?? '';
+/** A price only you can check: there's no link, or its page can't be read. One failure is let go if it has been read before, as shops have bad days. */
+export const byHand = (o: Offer) => o.url ? !!o.missed && (o.missed.times > 1 || !o.history.some(p => p.source === 'import')) : !!latest(o);
 export const parseTags = (value: string) => [...new Set(value.split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean))];

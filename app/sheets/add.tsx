@@ -3,8 +3,9 @@ import { Icon } from '@/components/icons';
 import { Tile } from '@/components/picture';
 import { Row } from '@/components/row';
 import { blankPrice, cleanTitle, findLink, toPoint } from '@/lib/format';
+import { miss, NO_PRICE } from '@/lib/check';
 import { importProduct, nameFromLink, RelayError, shopName } from '@/lib/importer';
-import { newItem, newProject, webUrl } from '@/lib/model';
+import { newItem, newProject, webUrl, type Offer } from '@/lib/model';
 import type { Batch } from '@/lib/store';
 import { alike, buildWorld, sameKind, sameThing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
@@ -18,7 +19,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   const { world, data, act, close, push, go, view, canRead, getRates } = useApp();
   const [text, setText] = useState(first), [typed, setTyped] = useState<string | null>(givenName || null), [image, setImage] = useState(''), [art, setArt] = useState({ art: '', tint: '' }), [picking, setPicking] = useState(false), [shop, setShop] = useState(''), [price, setPrice] = useState(blankPrice);
   const [notes, setNotes] = useState(''), [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject);
-  const [reading, setReading] = useState(false), [note, setNote] = useState(hint), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false), [unread, setUnread] = useState(''), [note, setNote] = useState(hint), [error, setError] = useState(''), [saving, setSaving] = useState(false);
 
   const found = findLink(text); let url = '';
   try { url = found ? webUrl(found.url) : ''; } catch { /* Not a public address, or not finished. */ }
@@ -31,7 +32,7 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   // With a relay set up, the shop's own page fills in the rest. Anything you've typed is left alone.
   const touched = useRef({ name: false, price: false }); // A shared title is only a guess, so the page can replace it.
   useEffect(() => {
-    setNote(n => url ? '' : n); setImage('');
+    setNote(n => url ? '' : n); setImage(''); setUnread('');
     if (!url || saved) return;
     try { setShop(shopName(url)); } catch { /* Checked above. */ }
     if (!canRead) return;
@@ -42,10 +43,10 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
         if (!live) return;
         if (p.name && !touched.current.name) setTyped(cleanTitle(p.name));
         if (p.shop) setShop(p.shop);
-        setImage(p.image);
+        setImage(p.image); if (p.price === null) setUnread(NO_PRICE);
         if (p.price !== null && !touched.current.price) setPrice(d => ({ ...d, price: String(p.price), currency: p.currency || 'AUD', source: 'import' }));
         setNote(p.warning || (p.price !== null && !p.currency ? 'The page didn’t say which currency, so check it.' : ''));
-      }, e => { if (live) setNote(e instanceof RelayError ? `${(e as Error).message} You can still fill it in.` : `${(e as Error).message} Fill in what you know.`); }).finally(() => { if (live) setReading(false); });
+      }, e => { if (!live) return; if (!(e instanceof RelayError)) setUnread((e as Error).message); setNote(e instanceof RelayError ? `${(e as Error).message} You can still fill it in.` : `${(e as Error).message} Fill in what you know.`); }).finally(() => { if (live) setReading(false); });
     }, 350);
     return () => { live = false; clearTimeout(t); setReading(false); };
   }, [url, canRead, !!saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,7 +59,8 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       if (product) {
         const point = toPoint(price, price.currency !== 'AUD' && !price.rate ? await getRates() : {});
         if (point && !shop.trim()) throw new Error('Which shop is that price from?');
-        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [{ id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] }] : [] });
+        const offer: Offer = { id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] };
+        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: project || null, tags: target?.tags ?? [], offers: shop.trim() && (url || point) ? [unread ? miss(offer, unread) : offer] : [] });
         id = have || !project ? item.id : project; make = () => ({ items: [item] });
       } else {
         const gap = newProject({ name: name.slice(0, 80), notes: notes.trim(), haveAt: at, ...art });

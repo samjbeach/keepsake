@@ -1,7 +1,7 @@
 // Everything the screens show is worked out here from what is saved: what you have,
 // what you're deciding, what you decided against, and what each kit still needs.
 import { isBlankPhoto, showName } from './format.ts';
-import { latest, type Data, type Item, type Kit, type Offer, type Project } from './model.ts';
+import { byHand, lastSeen, latest, type Data, type Item, type Kit, type Offer, type Project } from './model.ts';
 import { TINTS, matchPicture, picture } from './pictures.ts';
 import { pointAud, type Rates } from './pricing.ts';
 
@@ -26,6 +26,8 @@ export type Thing = {
   low: number | null;
   /** The cheapest price at each change, and when any shop was last checked. */
   steps: Step[]; seen: string;
+  /** Shops whose price only you can check; for a project, at any option still in the running. */
+  byHand: Offer[];
   kits: Kit[];
   /** art is the choice you made, if any; picture is the drawing that goes with it or with the name. */
   art: string; picture: string; tint: string; image: string;
@@ -58,10 +60,10 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
       const totals = item.offers.flatMap(o => { const t = total(o, rates, at); return t ? [{ at, total: t.total, shop: o.shop }] : []; });
       if (totals.length) steps.push(totals.reduce((a, b) => b.total < a.total ? b : a));
     }
-    const low = best ? Math.min(best.total, ...steps.map(s => s.total)) : null, seen = item.offers.map(o => o.checkedAt ?? latest(o)?.at ?? '').sort().at(-1) ?? '';
+    const low = best ? Math.min(best.total, ...steps.map(s => s.total)) : null, seen = item.offers.map(lastSeen).sort().at(-1) ?? '';
     things.set(item.id, {
       id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : item.passedAt ? 'passed' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
-      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, low, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), steps, seen,
+      options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, low, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), steps, seen, byHand: item.archivedAt || item.passedAt ? [] : item.offers.filter(byHand),
       kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
       art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: isBlankPhoto(item.image) ? '' : item.image,
     });
@@ -81,11 +83,12 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
     things.set(project.id, {
       id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
-      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, low: undecided.reduce<number | null>((low, o) => o.low == null ? low : Math.min(low ?? o.low, o.low), null), prices, unpriced: false, steps: [], seen: '',
+      options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, low: undecided.reduce<number | null>((low, o) => o.low == null ? low : Math.min(low ?? o.low, o.low), null), prices, unpriced: false, steps: [], seen: '', byHand: chosen || project.haveAt || project.passedAt ? [] : undecided.flatMap(o => o.byHand),
       kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
     });
   }
   for (const thing of things.values()) {
+    if (thing.of && ['have', 'passed'].includes(things.get(thing.of.id)!.state)) thing.byHand = []; // Its project is settled.
     if (thing.state === 'have') { if (!thing.chosen) owned.push(thing); }
     else if (thing.state === 'passed') passed.push(thing);
     else if (!thing.of) open.push(thing);

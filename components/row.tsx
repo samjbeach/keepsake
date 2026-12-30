@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { haptic, SHEET_AWAY, useApp } from '@/app/state';
 import { have, unhave } from '@/lib/actions';
 import { age, ago, count } from '@/lib/format';
+import { lastSeen } from '@/lib/model';
 import { aud } from '@/lib/pricing';
 import type { Thing } from '@/lib/things';
 import { Icon } from './icons';
@@ -47,6 +48,14 @@ export function useSelect(id: string) {
   return { selecting: !!selected, on, toggle, hold };
 }
 
+/** Marks a price Keepsake can't check for you. It stands out only once the last one is over a week old. */
+export function ByHand({ thing: t }: { thing: Thing }) {
+  const { canRead } = useApp();
+  if (!canRead || !t.byHand.length) return null;
+  const seen = t.byHand.map(lastSeen).sort()[0], recent = !!seen && Date.now() - Date.parse(seen) < 7 * 864e5;
+  return <small className={`by ${recent ? '' : 'due'}`}><Icon name="flag"/>{recent ? `Price from ${age(seen)}` : 'Check price yourself'}</small>;
+}
+
 function about(t: Thing, inKit: boolean) {
   if (t.state === 'passed') return `Decided against ${ago(t.passedAt)}${t.why ? `: ${t.why}` : ''}`;
   const n = t.kits.length, where = n > 1 || (!inKit && n) ? `in ${count(n, 'kit')}` : '';
@@ -64,7 +73,7 @@ export function Row({ thing: t, inKit = false, plain = false }: { thing: Thing; 
   return <div className="rw" data-g={t.id}>
     <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
       <Tile thing={t}/>
-      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}{saved && <>, <i>{saved}</i></>}</span></span>
+      <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{about(t, inKit)}{saved && <>, <i>{saved}</i></>}</span><ByHand thing={t}/></span>
       {price != null && <span className="pr num">{t.prices.length > 1 && <span className="fr">from </span>}{t.best?.estimated && <span className="fr">≈ </span>}{aud(price)}{t.low != null && <small>lowest {aud(t.low)}</small>}</span>}
     </button>
     {picking ? <span className={`ck box ${on ? 'on' : ''}`} onClick={toggle}><i><Icon name="ok"/></i></span> : inKit && <Check thing={t}/>}
