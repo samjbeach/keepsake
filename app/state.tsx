@@ -14,6 +14,7 @@ export type View = { tab: Tab; kit?: string; depth: number };
 export type Sheet =
   | { k: 'thing' | 'more' | 'picture'; id: string; ask?: boolean }
   | { k: 'shop'; id: string; offer?: string }
+  | { k: 'link'; id: string; link: string }
   | { k: 'add'; text?: string; name?: string; project?: string; kit?: string; hint?: string }
   | { k: 'pick' | 'kit'; kit: string }
   | { k: 'bulk' | 'pass'; ids: string[] }

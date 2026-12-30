@@ -5,6 +5,7 @@ A private place to keep what catches your eye and what you already have, so you 
 - **Finds** are things that caught your eye: a specific product with shops and prices in AUD, or a **placeholder** like "water filter" for when you don't know which one yet.
 - **Projects** compare options for one thing. Add an option to a placeholder and it becomes a project; pick one and it's settled.
 - **Notes** are for why something caught your eye. They show in the list, beside how long ago you saved it.
+- **Reviews and links** on anything's page keep YouTube videos and articles worth coming back to. Paste a link; a video brings its own picture, title and channel.
 - **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them.
 - **Owned** is everything you've got, plus anything you add as already yours.
 - When you save something, Keepsake says if you already have one like it.
@@ -55,7 +56,7 @@ The key stays on your phone and in the Worker, never in this repository. Some sh
 
 - **github.io is one website for all your projects.** Every GitHub Pages project under your username shares the origin `https://<your-username>.github.io`, so they share browser storage. Clearing site data for one clears Keepsake too, and your other Pages projects could read Keepsake's data. If you'd like it separated, give Keepsake its own custom domain in **Settings → Pages**. Note that a new domain is a new origin with empty storage: export first, then restore there.
 - Exchange rates come from [Frankfurter](https://frankfurter.dev) and are cached for offline use. Each saved price keeps the rate used at the time.
-- Product photos load from the shops' own servers, so they don't show while you're offline. A drawing stands in for them.
+- Product photos load from the shops' own servers, so they don't show while you're offline. A drawing stands in for them. Pictures and titles of saved videos come straight from YouTube. An article's title is read through your relay, or guessed from its address without one.
 
 ## Drawings
 
@@ -77,6 +78,7 @@ npm run test:browser   # the built app in a phone-sized Chromium; needs Playwrig
 - `lib/store.ts` saves to the phone. `lib/things.ts` works out everything the screens show from what's saved. `lib/actions.ts` is what each tap changes.
 - `lib/graph.ts` works out the price graph, which opens on the lowest price and when it was; touch it to read any other time. It also says how much of the time a thing has been at its current price or lower, because a "sale" that's on half the time is just the price.
 - `lib/importer.ts` reads shop pages and `lib/check.ts` re-checks prices, both through `worker/import-relay.js`.
+- `lib/links.ts` tidies saved links and finds their titles.
 - `service-worker.js` is the offline cache; the build adds the file list.
 
 Fonts are [Gelasio](https://github.com/SorkinType/Gelasio) and [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), under the SIL Open Font License (`public/fonts/`).

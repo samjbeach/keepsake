@@ -7,6 +7,7 @@ import { applyReadings, dueOffers, miss, readPrices } from '../lib/check.ts';
 import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
 import { byHand, newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
+import { linkSource, linkTitle, thumbnail, tidyLink, videoId } from '../lib/links.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
 import { readBackup, type Batch } from '../lib/store.ts';
 import { buildWorld, sameKind, sameThing, search, sortThings } from '../lib/things.ts';
@@ -107,11 +108,11 @@ test('foreign prices count shipping and say they are estimates', () => {
 });
 
 test('placeholders and products convert into each other and keep their kits', () => {
-  const gap = newProject({ name: 'Kindle', notes: 'the big one', tags: ['travel'] }), kit = newKit({ name: 'Trip', lines: [gap.id] });
+  const gap = newProject({ name: 'Kindle', notes: 'the big one', tags: ['travel'], links: [{ id: crypto.randomUUID(), url: 'https://a.com/r', title: 'R', by: '', at: daysAgo(1) }] }), kit = newKit({ name: 'Trip', lines: [gap.id] });
   let d = data({ projects: [gap], kits: [kit] }); d = apply(d, convert(d, buildWorld(d).things.get(gap.id)!));
   assert.equal(d.projects.length, 0); assert.equal(d.items[0].notes, 'the big one'); assert.deepEqual(d.kits[0].lines, [d.items[0].id]);
   d = apply(d, convert(d, buildWorld(d).things.get(d.items[0].id)!));
-  assert.equal(d.items.length, 0); assert.deepEqual(d.projects[0].tags, ['travel']); assert.deepEqual(d.kits[0].lines, [d.projects[0].id]);
+  assert.equal(d.items.length, 0); assert.deepEqual(d.projects[0].tags, ['travel']); assert.equal(d.projects[0].links[0].title, 'R'); assert.deepEqual(d.kits[0].lines, [d.projects[0].id]);
 });
 
 test('moving finds into a project moves their place in kits', () => {
@@ -132,7 +133,7 @@ test('backups from the first version still restore', () => {
   const id = crypto.randomUUID(), pid = crypto.randomUUID();
   const v1 = { format: 'keepsake', version: 1, exportedAt: daysAgo(1), projects: [{ id: pid, name: 'Tents', revision: 1, createdAt: daysAgo(9) }], items: [{ id, name: 'Tent', image: '', notes: '', projectId: pid, offers: [shop('Snowys', pt(400, 3))], revision: 2, createdAt: daysAgo(9) }] };
   const b = readBackup(JSON.stringify(v1));
-  assert.equal(b.items[0].projectId, pid); assert.deepEqual(b.kits, []); assert.equal(b.items[0].art, ''); assert.equal(b.projects[0].notes, ''); assert.equal(b.items[0].passedWhy, ''); assert.equal(buildWorld(b).passed.length, 0);
+  assert.equal(b.items[0].projectId, pid); assert.deepEqual(b.kits, []); assert.equal(b.items[0].art, ''); assert.equal(b.projects[0].notes, ''); assert.equal(b.items[0].passedWhy, ''); assert.deepEqual([b.items[0].links, b.projects[0].links], [[], []]); assert.equal(buildWorld(b).passed.length, 0);
   assert.throws(() => readBackup('{}'), /not a Keepsake backup/); assert.throws(() => readBackup(JSON.stringify({ ...v1, version: 3 })), /newer/);
   const kit = newKit({ name: 'K', lines: [id, crypto.randomUUID()] });
   assert.deepEqual(readBackup(JSON.stringify({ ...v1, version: 2, kits: [kit] })).kits[0].lines, [id], 'a missing thing is dropped from its kit');
@@ -204,6 +205,16 @@ test('what was typed, pasted or shared', () => {
   assert.equal(cleanTitle('Jetboil MiniMo | Snowys Outdoors'), 'Jetboil MiniMo'); assert.equal(cleanTitle('Half-zip fleece'), 'Half-zip fleece');
   assert.equal(ago(new Date().toISOString()), 'today'); assert.equal(ago(daysAgo(1)), 'yesterday');
   assert.deepEqual([0, 1, 13, 14, 45, 60, 150, 365, 699, 700, 1100].map(n => age(daysAgo(n))), ['today', 'yesterday', '13 days ago', '2 weeks ago', '6 weeks ago', '2 months ago', '5 months ago', '12 months ago', '23 months ago', '2 years ago', '3 years ago']);
+});
+
+test('links to reviews', () => {
+  const id = 'dQw4w9WgXcQ', clean = `https://www.youtube.com/watch?v=${id}`;
+  for (const copied of [`https://youtu.be/${id}?si=AbC123`, `https://m.youtube.com/watch?v=${id}&list=PL1&index=2`, `https://www.youtube.com/shorts/${id}?feature=share`, `https://youtube.com/live/${id}`]) assert.equal(tidyLink(copied), clean, copied);
+  assert.equal(tidyLink(`https://youtu.be/${id}?si=x&t=95`), `${clean}&t=95`, 'a chosen start time is kept'); assert.equal(thumbnail(clean), `https://i.ytimg.com/vi/${id}/mqdefault.jpg`);
+  for (const other of ['https://www.youtube.com/@channel', 'https://www.youtube.com/playlist?list=PL1', `https://notyoutube.com/watch?v=${id}`, 'https://www.youtube.com/watch?v="><script>']) { assert.equal(videoId(other), '', other); assert.equal(thumbnail(other), ''); }
+  const link = (url: string, title = '', by = '') => ({ id: '', url, title, by, at: '' }), says = (l: ReturnType<typeof link>) => [linkTitle(l), linkSource(l)];
+  assert.deepEqual(says(link(clean)), ['YouTube video', 'YouTube']); assert.deepEqual(says(link(clean, 'MiniMo after 2 years', 'Bush Kit')), ['MiniMo after 2 years', 'Bush Kit']);
+  assert.deepEqual(says(link('https://www.outdoorgearlab.com/reviews/jetboil-minimo')), ['Jetboil minimo', 'outdoorgearlab.com']); assert.deepEqual(says(link('https://a.com/1')), ['a.com', 'a.com']);
 });
 
 test('names and photos as shops send them', () => {

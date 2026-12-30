@@ -51,7 +51,7 @@ export function intoProject(d: Data, ids: string[], target: Project): Batch {
 /** A placeholder that turned out to be one exact product, or a bookmark that never was one. */
 export function convert(d: Data, t: Thing): Batch {
   const p = t.project && project(d, t.id), i = t.item && item(d, t.id);
-  const shared = { name: t.name, notes: t.notes, tags: t.tags, pinned: t.pinned, art: t.art, tint: t.tint, createdAt: t.createdAt };
+  const shared = { name: t.name, notes: t.notes, tags: t.tags, pinned: t.pinned, art: t.art, tint: t.tint, links: t.links, createdAt: t.createdAt };
   const gone = { passedAt: (p ?? i)?.passedAt ?? null, passedWhy: (p ?? i)?.passedWhy ?? '' };
   if (p) { const made = newItem({ ...shared, ...gone, archivedAt: p.haveAt ?? null }); return { items: [made], kits: swap(d.kits, p.id, made.id), remove: [{ kind: 'projects', id: p.id, revision: p.revision }] }; }
   if (i) { const made = newProject({ ...shared, ...gone, name: t.name.slice(0, 80), art: t.art === 'photo' ? '' : t.art, haveAt: i.archivedAt ?? null }); return { projects: [made], kits: swap(d.kits, i.id, made.id), remove: [{ kind: 'items', id: i.id, revision: i.revision }] }; }

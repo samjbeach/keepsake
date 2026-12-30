@@ -1,7 +1,7 @@
 // Reads product details from a shop page. Browsers can't fetch other sites' pages
 // directly (CORS), so this goes through your own small relay (see worker/), then
 // parses the returned HTML here on the device.
-import { isBlankPhoto, plain } from './format.ts';
+import { cleanTitle, isBlankPhoto, plain } from './format.ts';
 import { webUrl } from './model.ts';
 
 export type ImportSettings = { endpoint: string; key: string };
@@ -128,7 +128,7 @@ export function parseProductPage(html: string, url: string) {
 /** The relay itself failed, so there's no point asking it about other shops. */
 export class RelayError extends Error {}
 
-export async function importProduct(raw: string): Promise<ImportedProduct> {
+async function readPage(raw: string): Promise<{ html: string; url: string }> {
   const settings = importSettings();
   if (!settings) throw new RelayError('Automatic import is off. You can set it up in Settings.');
   const url = webUrl(raw);
@@ -146,5 +146,13 @@ export async function importProduct(raw: string): Promise<ImportedProduct> {
     throw new Error(code === '404' || code === '410' ? 'The shop says that page is gone.' : code ? `The shop blocked the relay (${code}).` : res.status === 413 ? 'That page is too big for the relay.' : 'The relay couldn’t reach that shop.');
   }
   const finalUrl = (() => { try { return webUrl(res.headers.get('X-Final-Url') || url); } catch { return url; } })();
-  return parseProductPage(await res.text(), finalUrl);
+  return { html: await res.text(), url: finalUrl };
+}
+export async function importProduct(raw: string): Promise<ImportedProduct> { const page = await readPage(raw); return parseProductPage(page.html, page.url); }
+/** An article's headline, without the site's name on the end. */
+export async function pageTitle(raw: string): Promise<string> {
+  const page = new DOMParser().parseFromString((await readPage(raw)).html, 'text/html');
+  const title = plain(page.querySelector('meta[property="og:title"]')?.getAttribute('content') || page.title).replace(/\s+/g, ' ').trim();
+  if (BLOCKED.test(title)) throw new Error('The site blocked the relay.');
+  return cleanTitle(title);
 }

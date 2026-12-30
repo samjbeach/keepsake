@@ -300,6 +300,24 @@ const checks = {
     await settle(page); await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill('Gadget'); await button(sheet(page), 'Picture').click(); await sheet(page).getByLabel('Find a drawing').fill('drill'); await button(sheet(page), 'drill').click(); await button(sheet(page), 'Save placeholder').click(); await toast(page, 'Gadget saved'); assert.equal((await read(page)).projects.find(p => p.name === 'Gadget').art, 'drill');
   },
 
+  async 'reviews and links on any page'({ page, start }) {
+    const id = 'dQw4w9WgXcQ', svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#345"/></svg>'; let up = true;
+    await page.route('https://i.ytimg.com/**', r => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    await page.route('https://www.youtube.com/oembed**', r => up ? r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { title: 'MiniMo <b>two years</b> on', author_name: 'Bush Kit' } }) : r.abort());
+    await start(withKits()); await row(page, 'Jetboil').locator('.op').click(); await settle(page);
+    const field = sheet(page).getByLabel('Add a link'), add = async text => { await field.fill(text); await field.press('Enter'); }, links = sheet(page).locator('.lk');
+    await add(`https://youtu.be/${id}?si=abc`); await links.filter({ hasText: 'MiniMo <b>two years</b> on' }).waitFor(); assert.match(await links.innerText(), /Bush Kit/); assert.equal(await links.locator('a').getAttribute('href'), `https://www.youtube.com/watch?v=${id}`); assert.equal(await links.locator('img').count(), 1); assert.equal(await field.inputValue(), '');
+    await add(`https://www.youtube.com/watch?v=${id}&list=PL1`); assert.match(await sheet(page).getByRole('alert').innerText(), /already here/); await add('not a link'); assert.match(await sheet(page).getByRole('alert').innerText(), /isn’t a web link/);
+    await add('https://www.outdoorgearlab.com/reviews/jetboil-minimo'); await links.nth(1).waitFor(); assert.match(await links.nth(1).innerText(), /Jetboil minimo\s*outdoorgearlab\.com/);
+    await links.nth(1).getByRole('button').click(); await settle(page); await sheet(page).getByLabel('Title').fill('Gear Lab: slow in wind'); await button(sheet(page), 'Done').click(); await settle(page); assert.match(await links.nth(1).innerText(), /slow in wind/);
+    await links.nth(0).getByRole('button').click(); await settle(page); await button(sheet(page), 'Remove').click(); await until(async () => await links.count() === 1, 'it is removed'); await button(page, 'Undo').click(); await until(async () => await links.count() === 2, 'and put back');
+    assert.deepEqual((await read(page)).items.find(i => i.name.startsWith('Jetboil')).links.map(l => l.title), ['MiniMo <b>two years</b> on', 'Gear Lab: slow in wind']); await page.keyboard.press('Escape'); await settle(page);
+    // A project's page has them too. A title that couldn't be read is asked for again next time.
+    up = false; await row(page, 'Camp mattress').locator('.op').click(); await settle(page); await add('https://youtu.be/aaaaaaaaaaa'); await links.filter({ hasText: 'YouTube video' }).waitFor(); await page.waitForTimeout(200); assert.equal((await read(page)).projects.find(p => p.name === 'Camp mattress').links[0].title, '');
+    up = true; await page.reload(); await row(page, 'Camp mattress').locator('.op').click(); await links.filter({ hasText: 'two years' }).waitFor(); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Water filter').locator('.op').click(); await settle(page); await add('https://youtu.be/bbbbbbbbbbb'); await links.filter({ hasText: 'two years' }).waitFor();
+  },
+
   async 'every price is beside the lowest seen'({ page, start }) {
     const d = withKits(), garmin = d.items.find(i => i.name.startsWith('Garmin')); garmin.offers = [shop('JB Hi-Fi', 'https://www.jbhifi.com.au/d', [649, 100], [499, 60], [649, 50], [549, 25])]; garmin.offers[0].checkedAt = ago(0);
     d.items.find(i => i.name === 'Ether Light').offers = [shop('Wild Earth', 'https://www.wildearth.com.au/a', [289, 40], [319, 9])]; d.items.push(item('Thermos', { offers: [shop('BCF', 'https://www.bcf.com.au/t', [60, 5])] })); await start(d);

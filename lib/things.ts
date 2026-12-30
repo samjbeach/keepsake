@@ -1,7 +1,7 @@
 // Everything the screens show is worked out here from what is saved: what you have,
 // what you're deciding, what you decided against, and what each kit still needs.
 import { isBlankPhoto, showName } from './format.ts';
-import { byHand, lastSeen, latest, type Data, type Item, type Kit, type Offer, type Project } from './model.ts';
+import { byHand, lastSeen, latest, type Data, type Item, type Kit, type Link, type Offer, type Project } from './model.ts';
 import { TINTS, matchPicture, picture } from './pictures.ts';
 import { pointAud, type Rates } from './pricing.ts';
 
@@ -10,7 +10,7 @@ export type State = 'have' | 'want' | 'deciding' | 'gap' | 'passed';
 export type Step = { at: string; total: number; shop: string };
 export type Best = { offer: Offer; total: number; estimated: boolean };
 export type Thing = {
-  id: string; name: string; state: State; tags: string[]; notes: string; pinned: boolean; createdAt: string;
+  id: string; name: string; state: State; tags: string[]; notes: string; links: Link[]; pinned: boolean; createdAt: string;
   /** The record behind it: exactly one of these is set. */
   item?: Item; project?: Project;
   /** For a product being compared, the project it belongs to. */
@@ -62,7 +62,7 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     }
     const low = best ? Math.min(best.total, ...steps.map(s => s.total)) : null, seen = item.offers.map(lastSeen).sort().at(-1) ?? '';
     things.set(item.id, {
-      id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : item.passedAt ? 'passed' : 'want', tags: item.tags, notes: item.notes, pinned: item.pinned, createdAt: item.createdAt, item, of,
+      id: item.id, name: showName(item.name, item.offers.map(o => o.shop)), state: item.archivedAt ? 'have' : item.passedAt ? 'passed' : 'want', tags: item.tags, notes: item.notes, links: item.links, pinned: item.pinned, createdAt: item.createdAt, item, of,
       options: [], passed: [], passedAt: item.passedAt ?? '', why: item.passedWhy, best, price: best?.total ?? null, low, prices: best ? [best.total] : [], unpriced: !best && item.offers.some(o => latest(o)), steps, seen, byHand: item.archivedAt || item.passedAt ? [] : item.offers.filter(byHand),
       kits: inKits(item.id, of && (of.chosenId === item.id || !of.chosenId) ? of.id : undefined),
       art: item.art, picture: drawing(item) || (of ? drawing(of) : ''), tint: item.tint, image: isBlankPhoto(item.image) ? '' : item.image,
@@ -82,7 +82,7 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
     // Before kits, an option could be bought without closing its project. If nothing else is left to choose, that settled it.
     const chosen = options.find(o => o.id === project.chosenId) ?? (options.length && !undecided.length ? options[0] : undefined);
     things.set(project.id, {
-      id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, pinned: project.pinned, createdAt: project.createdAt, project,
+      id: project.id, name: project.name, state: chosen || project.haveAt ? 'have' : project.passedAt ? 'passed' : options.length ? 'deciding' : 'gap', tags: project.tags, notes: project.notes, links: project.links, pinned: project.pinned, createdAt: project.createdAt, project,
       options, chosen, passed: against, passedAt: project.passedAt ?? '', why: project.passedWhy, price: prices[0] ?? null, low: undecided.reduce<number | null>((low, o) => o.low == null ? low : Math.min(low ?? o.low, o.low), null), prices, unpriced: false, steps: [], seen: '', byHand: chosen || project.haveAt || project.passedAt ? [] : undecided.flatMap(o => o.byHand),
       kits: inKits(project.id), art: project.art, picture: drawing(project), tint: project.tint, image: '',
     });

@@ -12,6 +12,7 @@ import { alike, allTags, sameKind, type Thing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
 import { Graph } from './graph';
+import { Links } from './links';
 import { KitChips, useDraft } from './parts';
 
 function Hero({ thing }: { thing: Thing }) {
@@ -83,6 +84,7 @@ function Product({ thing: t }: { thing: Thing }) {
     {!owned && !against && t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b></div><p className="mut">{usual(spans(t.steps), t.seen)}</p><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
     <CheckIt thing={t}/>
     <Shops thing={t}/>
+    <Links thing={t}/>
     {!against && (!project || project.chosen?.id === t.id) && <KitChips thing={t}/>}
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>Move back to finds</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>Got it</button></>}</div></>;
 }
@@ -109,6 +111,7 @@ function Placeholder({ thing: t }: { thing: Thing }) {
     <Notes thing={t}/>
     {!owned && !against && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
       {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? `${aud(o.price)}, lowest ${aud(o.low!)}` : 'In Finds'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}
+    <Links thing={t}/>
     <RuledOut thing={t}/>
     {!against && <KitChips thing={t}/>}
   </div><div className="sf">{owned ? <button className="go alt" onClick={() => got(t)}>I still need one</button> : against ? <Again thing={t}/> : <><Decide thing={t}/><button className="go" onClick={() => got(t)}><Icon name="ok"/>I have one</button></>}</div></>;
@@ -138,6 +141,7 @@ function Compare({ thing: t, ask }: { thing: Thing; ask?: boolean }) {
     {settled || t.state === 'have' ? <button className="tb" onClick={reopen} style={{ marginTop: 10 }}>Keep looking</button> : !against && <div className="tbs"><button className="tb" onClick={other}>I got something else</button><button className="tb" onClick={() => push({ k: 'pass', ids: [t.id] })}>Decided against all of them</button></div>}
     <Notes thing={t}/>
     {t.state !== 'have' && !against && <><div className="sec"><h3>Add an option</h3></div><AddOption thing={t}/></>}
+    <Links thing={t}/>
     <RuledOut thing={t}/>
     {!against && <KitChips thing={t}/>}
   </div>{against && <div className="sf"><Again thing={t}/></div>}</>;

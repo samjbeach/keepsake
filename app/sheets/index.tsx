@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { sheetLeaving, useApp, type OpenSheet } from '../state';
 import { AddSheet } from './add';
 import { BulkSheet, KitSheet, NewKitSheet, PickSheet } from './kit';
+import { LinkSheet } from './links';
 import { PassedSheet, PassSheet } from './pass';
 import { SearchSheet } from './search';
 import { SettingsSheet } from './settings';
@@ -14,6 +15,7 @@ function Body({ sheet: s }: { sheet: OpenSheet }) {
     case 'more': return <MoreSheet id={s.id}/>;
     case 'picture': return <PictureSheet id={s.id}/>;
     case 'shop': return <ShopSheet id={s.id} offer={s.offer}/>;
+    case 'link': return <LinkSheet id={s.id} link={s.link}/>;
     case 'add': return <AddSheet {...s}/>;
     case 'pick': return <PickSheet id={s.kit}/>;
     case 'kit': return <KitSheet id={s.kit}/>;
