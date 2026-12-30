@@ -9,7 +9,7 @@ import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
 import { newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
 import { readBackup, type Batch } from '../lib/store.ts';
-import { buildWorld, search, sortThings } from '../lib/things.ts';
+import { buildWorld, sameKind, sameThing, search, sortThings } from '../lib/things.ts';
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
 const pt = (price: number, days = 0, more: Partial<Point> = {}): Point => ({ id: crypto.randomUUID(), price, currency: 'AUD', shipping: 0, audRate: 1, at: daysAgo(days), source: 'manual', ...more });
@@ -191,6 +191,13 @@ test('a pinned option leads its project without changing the price range', () =>
   const p = newProject({ name: 'Mats' }), of = (name: string, price: number, pinned = false) => newItem({ name, projectId: p.id, pinned, offers: [shop(name, pt(price))] });
   const t = buildWorld(data({ projects: [p], items: [of('Dear', 90), of('Liked', 70, true), of('Cheap', 40)] })).things.get(p.id)!;
   assert.deepEqual(t.options.map(o => o.name), ['Liked', 'Cheap', 'Dear']); assert.equal(t.price, 40); assert.deepEqual(t.prices, [40, 70, 90]);
+});
+
+test('knowing one when you see another', () => {
+  const as = (name: string) => ({ name, picture: matchPicture(name) }), kind = (a: string, b: string) => sameKind(as(a), as(b)), thing = (a: string, b: string) => sameThing(as(a), as(b));
+  assert.ok(kind('Nitecore NU25 headlamp', 'Petzl head torch')); assert.ok(kind('Zorblax widget pro', 'Zorblax widget'), 'no drawing for either, so by name');
+  for (const [a, b] of [['Tent pegs', 'Tent'], ['Nemo tent', 'Nemo pillow'], ['Zorblax gizmo', 'Zorblax widget'], ['Mug', 'Hat']]) assert.ok(!kind(a, b), `${a}, ${b}`);
+  assert.ok(thing('Jetboil MiniMo Cooking System', 'Jetboil MiniMo')); assert.ok(!thing('Nitecore headlamp', 'Petzl headlamp'), 'the same kind, but not the same one');
 });
 
 test('drawings', () => {

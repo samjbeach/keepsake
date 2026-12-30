@@ -1,13 +1,14 @@
 # Keepsake
 
-A private list of what you want and what you have, made for a phone. It installs as an Android app from Chrome and works offline.
+A private place to keep what catches your eye and what you already have, so you can be more deliberate about what you buy. Saving something here isn't a plan to buy it. Made for a phone. It installs as an Android app from Chrome and works offline.
 
 - **Finds** are things that caught your eye: a specific product with shops and prices in AUD, or a **placeholder** like "water filter" for when you don't know which one yet.
 - **Projects** compare options for one thing. Add an option to a placeholder and it becomes a project; pick one and it's settled.
 - **Notes** are for why something caught your eye. They show in the list, beside how long ago you saved it.
 - **Kits** are trays of things that go together, like backpacking or car camping. What you have is filled in, what's missing is outlined with what it would cost. One thing can be in any number of kits, and getting it fills its place in all of them.
 - **Owned** is everything you've got, plus anything you add as already yours.
-- **Decided against** is everything you chose not to get, with your reason if you gave one. It keeps its notes and prices, and Keepsake reminds you if you save the same link again. It's listed at the bottom of Finds. **Remove**, on the other hand, deletes something for good.
+- When you save something, Keepsake says if you already have one like it.
+- **Decided against** is everything you chose not to get, with your reason if you gave one. It keeps its notes and prices, and Keepsake reminds you if you save it again. It's listed at the bottom of Finds. **Remove**, on the other hand, deletes something for good.
 
 **Where your data lives:** in this browser on this device (IndexedDB). There's no server and no account. That makes it free to host on GitHub Pages, but it also means:
 

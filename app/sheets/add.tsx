@@ -6,11 +6,10 @@ import { blankPrice, cleanTitle, findLink, toPoint } from '@/lib/format';
 import { importProduct, nameFromLink, RelayError, shopName } from '@/lib/importer';
 import { newItem, newProject, webUrl } from '@/lib/model';
 import type { Batch } from '@/lib/store';
-import { buildWorld } from '@/lib/things';
+import { alike, buildWorld, sameKind, sameThing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
 import { PriceFields } from './parts';
-import { alike } from './thing';
 
 type Props = { text?: string; name?: string; project?: string; kit?: string; hint?: string };
 
@@ -27,7 +26,6 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   const saved = url ? data.items.find(i => i.offers.some(o => o.url === url)) : undefined;
   // The decision may have been about the whole project this was an option for.
   const was = saved && world.things.get(saved.id), gone = [was, was?.of && world.things.get(was.of.id)].find(t => t?.state === 'passed');
-  const same = !url && name.length > 2 ? [...world.things.values()].filter(t => !t.chosen && t.name.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
   const target = world.things.get(project), places = world.open.filter(t => t.project).map(t => ({ t, n: alike({ name }, t) })).sort((a, b) => b.n - a.n).slice(0, 8);
 
   // With a relay set up, the shop's own page fills in the rest. Anything you've typed is left alone.
@@ -83,6 +81,9 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
 
   // Shows the picture it would get before it's saved.
   const at = have ? new Date().toISOString() : null, preview = name ? [...buildWorld(product ? { items: [newItem({ name, image, archivedAt: at, ...art })], projects: [], kits: [] } : { items: [], projects: [newProject({ name, haveAt: at, ...art })], kits: [] }).things.values()][0] : null;
+  // What you'd want to know first: you turned this down, you have one, or it's here under another link.
+  const before = preview && !saved ? world.passed.filter(t => sameThing(preview, t)).slice(0, 2) : [], mine = preview && !saved && !have ? world.owned.filter(t => sameKind(preview, t)).slice(0, 2) : [];
+  const same = !url && !forProject && name.length > 2 ? [...world.things.values()].filter(t => !t.chosen && !before.includes(t) && !mine.includes(t) && t.name.toLowerCase().includes(name.toLowerCase())).slice(0, 2) : [];
   const button = !name ? 'Save' : have ? 'Add to Owned' : target ? 'Add option' : product ? 'Save find' : 'Save placeholder';
   return <form className="pane" onSubmit={save}><div className="sb">
     <h2>{forProject && target ? `An option for ${target.name}` : 'Save something'}</h2>
@@ -97,7 +98,9 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       {preview && <div className="pv"><Tile thing={preview}/><p>{!url && <b>{name}</b>}{have ? 'Something you own' : !product ? 'Placeholder. Pick a product whenever you like.' : image ? 'With the shop’s photo' : 'A drawing, unless you add a photo later'}</p><button type="button" className="sm" aria-expanded={picking} onClick={() => setPicking(p => !p)}>{picking ? 'Done' : 'Picture'}</button></div>}
       {preview && picking && <ArtPicker {...art} name={name} image={preview.image} set={change => setArt(a => ({ ...a, ...change }))}/>}
       {!url && !forProject && <button type="button" className="tb" onClick={() => setExact(x => !x)}>{exact ? 'It’s just a placeholder' : 'I know the exact product'}</button>}
-      {!forProject && same.map(t => <Row key={t.id} thing={t} plain/>)}
+      {before.length > 0 && <><p className="hint">You decided against something like this.</p>{before.map(t => <Row key={t.id} thing={t} plain/>)}</>}
+      {mine.length > 0 && <><p className="hint">You already have something like this.</p>{mine.map(t => <Row key={t.id} thing={t} plain/>)}</>}
+      {same.map(t => <Row key={t.id} thing={t} plain/>)}
       <label className="lb" htmlFor="notes">{have ? 'Notes' : 'Why it caught your eye'} <small>optional</small></label><input className="fd" id="notes" autoComplete="off" maxLength={4000} value={notes} onChange={e => setNotes(e.target.value)}/>
       {!url && exact && <><label className="lb" htmlFor="at">Shop <small>optional</small></label><input className="fd" id="at" autoComplete="off" maxLength={120} value={shop} onChange={e => setShop(e.target.value)}/></>}
       {product && !have && <PriceFields draft={price} set={d => { touched.current.price = true; setPrice(d); }} label={url && shop ? `Price at ${shop}` : 'Price'}/>}

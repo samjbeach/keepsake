@@ -162,6 +162,16 @@ const checks = {
     await button(page, 'Save something').click(); await settle(page); await field().fill('Esky'); await button(sheet(page), 'Have it').click(); await button(sheet(page), 'Add to Owned').click(); await toast(page, 'Esky saved'); await settle(page); assert.match(await h1(page), /^3 things you own/);
   },
 
+  async 'says what you already have, and what you turned down'({ page, start }) {
+    const d = sample(); Object.assign(d.items.find(i => i.name.startsWith('Jetboil')), { passedAt: ago(60), passedWhy: 'Too heavy' }); d.items.push(item('Nitecore headlamp')); await start(d);
+    await button(page, 'Save something').click(); await settle(page); const field = sheet(page).getByLabel('Paste a link, or just name it');
+    await field.fill('https://www.bcf.com.au/p/ledlenser-head-torch'); assert.match(await sheet(page).innerText(), /You already have something like this\.\s*Petzl Headlamp\s*Yours/); assert.doesNotMatch(await sheet(page).innerText(), /decided against/);
+    await button(sheet(page), 'Have it').click(); assert.doesNotMatch(await sheet(page).innerText(), /already have/); await button(sheet(page), 'Want it').click();
+    await field.fill('https://www.bcf.com.au/p/jetboil-minimo-carbon'); assert.match(await sheet(page).innerText(), /You decided against something like this\.\s*Jetboil MiniMo\s*Decided against in \w+: Too heavy/);
+    await field.fill('Petzl'); assert.equal(await sheet(page).locator('.rw').count(), 1, 'nothing is listed twice'); await page.keyboard.press('Escape'); await settle(page);
+    await row(page, 'Nitecore').locator('.op').click(); await settle(page); await button(sheet(page), 'You already have Petzl Headlamp').click(); await settle(page); assert.match(await sheet(page).innerText(), /Yours since/);
+  },
+
   async 'sharing from Chrome'({ page, start, url }) {
     await start(sample());
     await page.goto(`${url}?title=${encodeURIComponent('Nemo Fillo Pillow | Snowys Outdoors')}&text=${encodeURIComponent('https://www.snowys.com.au/fillo')}`); await sheet(page).waitFor(); await settle(page);

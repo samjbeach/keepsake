@@ -103,6 +103,16 @@ export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): Wor
   return { things, kits, open: open.sort(byNew), owned: owned.sort(byNew), passed: passed.sort((a, b) => b.passedAt.localeCompare(a.passedAt)) };
 }
 
+const words = (s: string) => [...new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3).map(w => w.replace(/s$/, '')))];
+/** How many telling words two names share. */
+export const alike = (a: { name: string }, b: { name: string }) => { const theirs = words(b.name); return words(a.name).filter(w => theirs.includes(w)).length; };
+type Named = { name: string; picture: string };
+const akin = (a: Named, b: Named) => { const enough = Math.min(2, words(a.name).length, words(b.name).length); return enough > 0 && alike(a, b) >= enough; };
+/** Two headlamps, whoever makes them. The drawing picked for each name says what it is; without one, go by the names. */
+export const sameKind = (a: Named, b: Named) => a.picture && b.picture ? a.picture === b.picture : akin(a, b);
+/** Probably the very same product, from another shop or by another link. */
+export const sameThing = (a: Named, b: Named) => (!a.picture || !b.picture || a.picture === b.picture) && akin(a, b);
+
 export type Sort = 'new' | 'price' | 'kits' | 'name';
 export function sortThings(list: Thing[], sort: Sort) {
   const by: Record<Sort, (a: Thing, b: Thing) => number> = {

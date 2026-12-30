@@ -2,7 +2,7 @@
   "id": "keepsake",
   "name": "Keepsake",
   "short_name": "Keepsake",
-  "description": "Save finds, watch their prices, and lay out kits of what you have and what’s missing.",
+  "description": "Keep what catches your eye, decide what’s worth getting, and lay out kits of what you have.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

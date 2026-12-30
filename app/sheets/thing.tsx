@@ -7,7 +7,7 @@ import { age, ago, count, day, findLink, month } from '@/lib/format';
 import { latest, newItem, parseTags, webUrl } from '@/lib/model';
 import { matchPicture } from '@/lib/pictures';
 import { aud, money, pointAud } from '@/lib/pricing';
-import { allTags, type Thing } from '@/lib/things';
+import { alike, allTags, sameKind, type Thing } from '@/lib/things';
 import { haptic, SHEET_AWAY, useApp } from '../state';
 import { ArtPicker } from './art';
 import { Graph } from './graph';
@@ -44,6 +44,12 @@ function RuledOut({ thing: t }: { thing: Thing }) {
   return t.passed.length ? <><div className="sec"><h3>Decided against</h3></div>{t.passed.map(o => <Row key={o.id} thing={o} plain/>)}</> : null;
 }
 
+/** Worth knowing before you get another. */
+function Similar({ thing: t }: { thing: Thing }) {
+  const { world, push } = useApp(), mine = world.owned.filter(o => sameKind(t, o)), first = mine[0];
+  return first ? <button className="tb" onClick={() => push({ k: 'thing', id: first.id })}>You already have {first.name}{mine.length > 1 && ` and ${count(mine.length - 1, 'other')} like this`}</button> : null;
+}
+
 function Shops({ thing }: { thing: Thing }) {
   const { push, rates, canRead, checking, checkPrices } = useApp(), item = thing.item!, records = item.offers.flatMap(o => o.history.map(p => ({ ...p, shop: o.shop }))).sort((a, b) => b.at.localeCompare(a.at));
   const rows = item.offers.map(offer => { const point = latest(offer); return { offer, point, cost: point ? pointAud(point, rates) : null }; }).sort((a, b) => (a.cost?.total ?? Infinity) - (b.cost?.total ?? Infinity));
@@ -65,6 +71,7 @@ function Product({ thing: t }: { thing: Thing }) {
     <Hero thing={t}/><Title thing={t}/>
     {project && <button className="tb" onClick={() => push({ k: 'thing', id: project.id })}>{project.chosen?.id === t.id ? `Chosen from ${count(project.options.length, 'option')} for ${project.name}` : settled ? `Not chosen for ${project.name}` : `An option for ${project.name}${project.state === 'passed' ? ', which you decided against' : ''}`}</button>}
     {owned ? <p className="mut">Yours since {day(t.item!.archivedAt!)}</p> : against ? <Against thing={t}/> : <p className="mut">Saved {age(t.createdAt)}</p>}
+    {!owned && !against && !settled && <Similar thing={t}/>}
     <Notes thing={t}/>
     {!owned && !against && t.price != null && <><div className="cost"><b className="num">{t.best!.estimated && '≈ '}{aud(t.price)}</b>{t.drop > 0 && <span>Down {aud(t.drop)} since {month(t.since)}</span>}</div><Graph steps={t.steps} shops={t.item!.offers.length}/></>}
     <Shops thing={t}/>
@@ -84,16 +91,13 @@ function AddOption({ thing, focus }: { thing: Thing; focus?: boolean }) {
   return <form className="inl" onSubmit={submit}><input className="fd" data-focus={focus || undefined} aria-label="Add an option by name or link" placeholder="Its name, or a link" autoComplete="off" enterKeyHint="done" value={text} onChange={e => setText(e.target.value)}/><button className="sm" disabled={!text.trim()}>Add</button></form>;
 }
 
-const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3).map(w => w.replace(/s$/, ''));
-/** Loose finds that sound like what a placeholder is after. */
-export const alike = (a: { name: string }, b: { name: string }) => { const theirs = words(b.name); return words(a.name).filter(w => theirs.includes(w)).length; };
-
 function Placeholder({ thing: t }: { thing: Thing }) {
   const { world, act } = useApp(), got = useGot(), owned = t.state === 'have', against = t.state === 'passed';
   const near = owned || against ? [] : world.open.filter(o => o.state === 'want' && !o.of && (alike(t, o) || (t.picture && o.picture === t.picture))).slice(0, 3);
   return <><div className="sb">
     <Hero thing={t}/><Title thing={t}/>
     {against ? <Against thing={t}/> : <p className="mut">{owned ? 'You have one. It doesn’t need product details.' : `A placeholder, saved ${age(t.createdAt)}. It holds a spot until you know which one.`}</p>}
+    {!owned && !against && <Similar thing={t}/>}
     <Notes thing={t}/>
     {!owned && !against && <><div className="sec"><h3>Seen one you like?</h3></div><AddOption thing={t}/>
       {near.map(o => <div className="shop" key={o.id}><Tile thing={o}/><span className="n">{o.name}<small>{o.price != null ? aud(o.price) : 'In Finds'}</small></span><button className="sm" onClick={() => { haptic(8); void act(d => intoProject(d, [o.id], t.project!)); }}>Add</button></div>)}</>}

@@ -94,7 +94,7 @@ svg { display: block; }
 .rw .tl { width: 58px; }
 .tx { flex: 1; display: grid; gap: 1px; line-height: 1.28; }
 .tx b { font-weight: 600; font-size: 16.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.tx > span { font-size: 14.5px; color: var(--mut); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tx > span { font-size: 14.5px; color: var(--mut); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .tx q { quotes: none; font-size: 15px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .pin { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; color: var(--moss); }
 .pr { font-weight: 700; text-align: right; white-space: nowrap; }
