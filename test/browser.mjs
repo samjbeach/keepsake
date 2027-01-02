@@ -382,6 +382,19 @@ const checks = {
     await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page); assert.equal(await price('Camp mattress'), 'from $319 lowest $289');
   },
 
+  async 'mentions a rare sale, until you dismiss it'({ page, start }) {
+    const deal = (name, ...points) => item(name, { offers: [{ ...shop('One', `https://one.com.au/${name}`, ...points), checkedAt: ago(0) }] }), note = page.locator('.sale'), reload = async () => { await page.reload(); await page.locator('#scr .rw').first().waitFor(); };
+    await start({ projects: [], items: [deal('Stove', [280, 60], [199, 3]), deal('Lamp', [100, 60], [70, 45], [100, 30], [70, 3])] });
+    assert.match(await note.innerText(), /^Stove\s*\$199, usually \$280, lowest \$199$/, 'the lamp is on sale half the time');
+    await note.locator('.to').click(); await settle(page); assert.match(await sheet(page).innerText(), /Stove[\s\S]*this price or lower about 5% of the time/); await page.keyboard.press('Escape'); await settle(page); assert.equal(await note.count(), 1, 'looking isn’t dismissing');
+    await button(page, 'Dismiss').click(); await settle(page); assert.equal(await note.count(), 0); await reload(); assert.equal(await note.count(), 0, 'it stays dismissed');
+    // A further drop is worth mentioning again, and so is another sale.
+    const stove = (await read(page)).items.find(i => i.name === 'Stove'); stove.offers[0].history.push({ ...stove.offers[0].history[1], id: uid(), price: 150, at: ago(0) });
+    await fill(page, { items: [stove, deal('Tarp', [120, 60], [90, 2])] }); await reload(); assert.match(await note.innerText(), /^Cheaper than usual\s*Stove, Tarp$/);
+    await note.locator('.to').click(); await settle(page); assert.deepEqual((await sheet(page).locator('.rw').allInnerTexts()).map(t => t.replace(/\s+/g, ' ')), ['Stove One, usually $280 $150 lowest $150', 'Tarp One, usually $120 $90 lowest $90']);
+    await sheet(page).locator('.op', { hasText: 'Tarp' }).click(); await settle(page); await button(sheet(page), 'Got it').click(); await settle(page); await until(async () => /^Stove\s/.test(await note.innerText()), 'what you have isn’t mentioned');
+  },
+
   async 'a project says which shop is cheapest'({ page, start }) {
     const d = sample(); d.items[0].offers.push(shop('BCF', 'https://www.bcf.com.au/a', [299, 5])); await start(d);
     await row(page, 'Camp mattress').locator('.op').click(); await settle(page); const text = await sheet(page).innerText();
@@ -405,7 +418,7 @@ const checks = {
   },
 };
 for (const width of [320, 360]) for (const colorScheme of ['light', 'dark']) checks[`fits ${width} px, ${colorScheme}`] = Object.assign(async ({ page, start }) => {
-  const d = withKits(); d.items.push(item('An unreasonably-long-product-name-without-many-breaks 3000 Professional Edition', { offers: [shop('A shop with a very long trading name Pty Ltd', 'https://www.long.com.au/x', [12999.95, 30], [11999.95, 3])] })); await start(d);
+  const d = withKits(); d.items.push(item('An unreasonably-long-product-name-without-many-breaks 3000 Professional Edition', { offers: [shop('A shop with a very long trading name Pty Ltd', 'https://www.long.com.au/x', [12999.95, 30], [11999.95, 3])] })); d.items.at(-1).offers[0].checkedAt = ago(0); d.items.at(-1).offers[0].history[1].price = 9999.95; await start(d); assert.equal(await page.locator('.sale').count(), 1);
   const fits = async where => { const wide = await page.evaluate(() => /* a row's tick hangs 9 px into the margin on purpose */ [...document.querySelectorAll('#scr, dialog[open] .sb, dialog[open], #bar, .tray, .shop, .rw')].filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + (e.className === 'rw' ? 9 : 1)).map(e => e.className || e.id || e.tagName)); assert.deepEqual(wide, [], `${where} scrolls sideways`); };
   await fits('Finds'); for (const name of ['An unreasonably', 'Camp mattress', 'Water filter']) { await row(page, name).locator('.op').click(); await settle(page); await fits(name); await page.keyboard.press('Escape'); await settle(page); }
   await button(page, 'Settings and backup').click(); await settle(page); await fits('Settings'); await page.keyboard.press('Escape'); await settle(page);

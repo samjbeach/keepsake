@@ -51,6 +51,9 @@ const total = (offer: Offer, rates: Rates, at?: string) => {
 /** An option that isn't being considered any more, because its project is settled or another was chosen. */
 export const isOut = (t: Thing, list?: Thing) => !!list && (list.state === 'have' || list.state === 'passed' || (!!list.chosen && list.chosen.id !== t.id));
 
+/** Products you might still choose, which are the ones whose prices matter. */
+export const considering = (world: World) => [...world.things.values()].filter(t => t.item && t.state === 'want' && !isOut(t, t.of && world.things.get(t.of.id)));
+
 export function buildWorld(data: Data, rates: Rates = {}, now = Date.now()): World {
   const things = new Map<string, Thing>(), projects = new Map(data.projects.map(p => [p.id, p])), open: Thing[] = [], owned: Thing[] = [], passed: Thing[] = [];
   const inKits = (...ids: (string | undefined)[]) => data.kits.filter(k => ids.some(id => id && k.lines.includes(id)));

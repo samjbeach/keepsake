@@ -20,7 +20,10 @@ export function spans(steps: Step[]): Span[] {
 /** The lowest price's most recent stretch: the sale you'd want to know about. */
 export const lowest = (all: Span[]) => all.reduce((low, s, i) => s.total <= all[low].total + .001 ? i : low, 0);
 
-const NEAR = 1.02, ENOUGH = 28 * 864e5;
+/** Prices this close count as the same, and it takes this long to say what's usual. */
+export const NEAR = 1.02, ENOUGH = 28 * 864e5;
+/** How long a price lasted, where to is when it was last checked. */
+export const lasted = (s: Span, to: number) => (s.until ? Date.parse(s.until) : to) - Date.parse(s.at);
 const share = (part: number) => { const n = Math.round(part * 20) * 5; return n < 5 ? 'less than 5%' : n > 95 ? 'more than 95%' : `about ${n}%`; };
 /**
  * How ordinary the current price is. A "sale" that's on half the time is just the price.
@@ -34,7 +37,7 @@ export function usual(all: Span[], seen: string, today = Date.now()): string {
   if (to - from < ENOUGH) return ''; // Too soon to say what's usual.
   const since = today - to < 7 * 864e5 ? `since ${first}` : `from ${first} to ${shortDay(last)}, when it was last checked`;
   const cheaper = (s: Span) => s.total < now.total / NEAR, dearer = (s: Span) => s.total > now.total * NEAR;
-  const time = (fits: (s: Span) => boolean) => share(all.filter(fits).reduce((sum, s) => sum + (s.until ? Date.parse(s.until) : to) - Date.parse(s.at), 0) / (to - from));
+  const time = (fits: (s: Span) => boolean) => share(all.filter(fits).reduce((sum, s) => sum + lasted(s, to), 0) / (to - from));
   if (all.some(dearer)) return `It’s been this price or lower ${time(s => !dearer(s))} of the time ${since}.`;
   return all.some(cheaper) ? `It’s been cheaper than this ${time(cheaper)} of the time ${since}.` : `It’s been about this price ${since}.`;
 }

@@ -2,7 +2,7 @@
 // to it. Runs at most once a day, and only for things you still want.
 import { lastSeen, latest, type Data, type Offer, type Item, type Point } from './model.ts';
 import type { Rates } from './pricing.ts';
-import { isOut, type World } from './things.ts';
+import { considering, type World } from './things.ts';
 
 const DUE = 20 * 36e5, AT_ONCE = 3, MOST = 60, KEY = 'keepsake.priceCheck';
 export type Due = { item: string; offer: string; url: string };
@@ -14,7 +14,7 @@ export function rememberCheck(summary: Summary) { try { localStorage.setItem(KEY
 
 /** Shop links worth reading again, longest unread first. With force, everything. */
 export function dueOffers(world: World, { force = false, only = '', now = Date.now() } = {}): Due[] {
-  return [...world.things.values()].filter(t => t.item && t.state === 'want' && !isOut(t, t.of && world.things.get(t.of.id)) && (!only || t.id === only))
+  return considering(world).filter(t => !only || t.id === only)
     .flatMap(t => t.item!.offers.filter(o => o.url).map(o => ({ item: t.id, offer: o.id, url: o.url, at: [lastSeen(o), o.missed?.at ?? ''].sort()[1] })))
     .filter(o => force || !o.at || now - Date.parse(o.at) > DUE)
     .sort((a, b) => a.at.localeCompare(b.at)).slice(0, MOST).map(({ item, offer, url }) => ({ item, offer, url }));

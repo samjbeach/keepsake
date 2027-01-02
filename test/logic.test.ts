@@ -9,6 +9,7 @@ import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
 import { byHand, newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
 import { linkSource, linkTitle, thumbnail, tidyLink, videoId } from '../lib/links.ts';
 import { matchPicture, PICTURES } from '../lib/pictures.ts';
+import { sales } from '../lib/sales.ts';
 import { readBackup, type Batch } from '../lib/store.ts';
 import { buildWorld, sameKind, sameThing, search, sortThings, isShortlist, allTags, hasTag, type Thing } from '../lib/things.ts';
 
@@ -115,7 +116,30 @@ test('how usual a price is', () => {
   assert.equal(says(100, [0, 250], [70, 252]), 'It’s been about this price');
   assert.equal(says(100, [0, 250]), 'The lowest and only price seen'); assert.equal(says(20, [0, 280], [10, 250]), '', 'too soon to say'); assert.equal(usual([], ''), '');
   const old = spans([{ at: at(0), total: 280, shop: 'One' }, { at: at(40), total: 250, shop: 'One' }]);
-  assert.match(usual(old, '', Date.parse(at(90))), /less than 5% of the time from 1 Jan\S* to 10 Feb\S*, when it was last checked\.$/, 'nothing is assumed after the last check');
+  assert.match(usual(old, '', Date.parse(at(90))), /less than 5% of the time from 1 Jan\S*(?: 2026)? to 10 Feb\S*(?: 2026)?, when it was last checked\.$/, 'nothing is assumed after the last check');
+});
+
+test('only a sale that’s rare for the thing itself is worth mentioning', () => {
+  const read = (price: number, days: number) => pt(price, days, { source: 'import' }), one = (...h: Point[]) => shop('One', ...h), fresh = (o: Offer): Offer => ({ ...o, checkedAt: daysAgo(0) });
+  const found = (...offers: Offer[]) => sales(buildWorld(data({ items: [newItem({ name: 'A', offers })] }))).map(s => [s.price, s.usually]);
+  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 3)))), [[199, 280]]);
+  assert.deepEqual(found(fresh(one(read(280, 90), read(189, 60), read(280, 57), read(199, 3)))), [[199, 280]], 'it has been lower, but hardly ever');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 45), read(280, 30), read(199, 3)))), [], 'on often enough to be the price');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 20)))), [], 'on for so long that it’s the price now');
+  assert.deepEqual(found(fresh(one(read(280, 20), read(199, 3)))), [], 'too soon to say what’s usual');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(265, 3)))), [], 'not much off'); assert.deepEqual(found(fresh(one(read(20, 60), read(16, 3)))), [], 'nor is $4');
+  assert.deepEqual(found(one(read(280, 60), read(199, 5))), [], 'nobody has looked for days'); assert.deepEqual(found(fresh(one(read(280, 60), pt(199, 3)))), [], 'you typed it in');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(180, 6), read(199, 3)))), [], 'on its way back up');
+  assert.deepEqual(found(fresh(one(read(280, 60))), fresh(shop('Two', read(199, 3)))), [], 'a cheaper shop isn’t a sale');
+  assert.deepEqual(found(fresh(one(read(190, 60))), fresh(shop('Two', read(280, 60), read(189, 3)))), [], 'nor is catching up with another shop');
+});
+
+test('sales are only mentioned for what you might still choose', () => {
+  const deal = (to: number): Offer => ({ ...shop('One', pt(280, 60, { source: 'import' }), pt(to, 3, { source: 'import' })), checkedAt: daysAgo(0) }), list = newProject({ name: 'Mats' });
+  const items = [newItem({ name: 'Find', offers: [deal(220)] }), newItem({ name: 'Option', projectId: list.id, offers: [deal(140)] }), newItem({ name: 'Mine', archivedAt: daysAgo(1), offers: [deal(140)] }), newItem({ name: 'Against', passedAt: daysAgo(1), offers: [deal(140)] })];
+  const names = (d: Data) => sales(buildWorld(d)).map(s => s.thing.name);
+  assert.deepEqual(names(data({ projects: [list], items })), ['Option', 'Find'], 'furthest below its usual price first');
+  assert.deepEqual(names(data({ projects: [{ ...list, haveAt: daysAgo(1) }], items })), ['Find'], 'not once that’s settled');
 });
 
 test('correcting a typo is not a price drop', () => {

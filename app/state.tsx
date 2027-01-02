@@ -17,7 +17,7 @@ export type Sheet =
   | { k: 'link'; id: string; link: string }
   | { k: 'add'; text?: string; name?: string; project?: string; kit?: string; hint?: string }
   | { k: 'pick' | 'kit'; kit: string }
-  | { k: 'bulk' | 'pass'; ids: string[] }
+  | { k: 'bulk' | 'pass' | 'sales'; ids: string[] }
   | { k: 'newkit'; ids?: string[] }
   | { k: 'shortlist'; id?: string; ids?: string[]; tags?: string[] }
   | { k: 'search' | 'settings' | 'passed' };
@@ -150,7 +150,7 @@ export function AppState({ children }: { children: ReactNode }) {
       if (only !== '' && only !== 'all') { say(problem ? problem.message : result.why[0] ?? 'Prices are up to date'); return; }
       const summary: Summary = { at: new Date().toISOString(), read: result.read, missed: result.missed, problem: problem?.message };
       rememberCheck(summary); setChecked(summary);
-      // The daily check is quiet: a lower price shows beside the thing, for when you look.
+      // The daily check is quiet: a lower price shows beside the thing, and Finds mentions the rare ones.
       if (only) say(problem ? problem.message : 'Prices are up to date');
     } finally { running.current = false; setChecking(false); }
   }, [act, getRates, say]);

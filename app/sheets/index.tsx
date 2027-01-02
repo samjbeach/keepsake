@@ -4,6 +4,7 @@ import { AddSheet } from './add';
 import { BulkSheet, KitSheet, NewKitSheet, PickSheet } from './kit';
 import { LinkSheet } from './links';
 import { PassedSheet, PassSheet } from './pass';
+import { SalesSheet } from './sales';
 import { SearchSheet } from './search';
 import { SettingsSheet } from './settings';
 import { ShortlistSheet } from './shortlist';
@@ -25,6 +26,7 @@ function Body({ sheet: s }: { sheet: OpenSheet }) {
     case 'shortlist': return <ShortlistSheet id={s.id} ids={s.ids} tags={s.tags}/>;
     case 'pass': return <PassSheet ids={s.ids}/>;
     case 'passed': return <PassedSheet/>;
+    case 'sales': return <SalesSheet ids={s.ids}/>;
     case 'search': return <SearchSheet/>;
     case 'settings': return <SettingsSheet/>;
   }
