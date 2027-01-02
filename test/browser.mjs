@@ -59,7 +59,7 @@ const until = async (check, what) => { for (let n = 0; n < 60; n++) { if (await 
 const settle = page => page.waitForTimeout(480); // sheets and glides
 const h1 = page => page.locator('h1').innerText();
 const button = (page, name, exact = true) => page.getByRole('button', { name, exact });
-const row = (page, name) => page.locator('#scr .rw', { hasText: name });
+const row = (page, name) => page.locator('#scr .rw[data-g]', { hasText: name });
 const sheet = page => page.locator('dialog .pane:not([hidden])').first();
 const toast = (page, text) => page.locator('#toast.on', { hasText: text }).waitFor({ timeout: 3000 });
 const isOpen = page => page.locator('dialog').evaluate(d => d.open);
@@ -375,24 +375,28 @@ const checks = {
     d.items.find(i => i.name === 'Ether Light').offers = [shop('Wild Earth', 'https://www.wildearth.com.au/a', [289, 40], [319, 9])]; d.items.push(item('Thermos', { offers: [shop('BCF', 'https://www.bcf.com.au/t', [60, 5])] })); await start(d);
     const price = async name => (await row(page, name).locator('.pr').innerText()).replace(/\s+/g, ' ');
     assert.deepEqual([await price('Garmin'), await price('Jetboil'), await price('Camp mattress'), await price('Thermos')], ['$549 lowest $499', '$249.95 lowest $249.95', 'from $319 lowest $289', '$60 lowest $60']);
-    const first = await page.locator('#scr').evaluate(e => [...e.children].map(c => c.className).slice(0, 4)); assert.deepEqual(first, ['top', 'chips', 'sec', 'rw'], 'nothing comes before the list');
+    const first = await page.locator('#scr').evaluate(e => [...e.children].map(c => c.className).slice(0, 4)); assert.deepEqual(first, ['top', 'nudge sale', 'chips', 'sec'], 'a price that’s on a third of the time gets the small banner');
     await row(page, 'Garmin').locator('.op').click(); await settle(page); const text = await sheet(page).innerText(); assert.match(text, /\$549\s*It’s been this price or lower about 35% of the time since/); assert.match(text, /Lowest\s*\$499/); assert.doesNotMatch(text, /[Dd]own \$/); await page.keyboard.press('Escape'); await settle(page);
     await row(page, 'Thermos').locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /\$60\s*The lowest and only price seen since/); await page.keyboard.press('Escape'); await settle(page);
     await row(page, 'Camp mattress').locator('.op').click(); await settle(page); assert.match(await sheet(page).locator('.opt', { hasText: 'Ether' }).innerText(), /\$319\s*lowest \$289/); await page.keyboard.press('Escape'); await settle(page);
     await button(page, 'Kits').click(); await settle(page); await page.locator('.tray', { hasText: 'Hike' }).click(); await settle(page); assert.equal(await price('Camp mattress'), 'from $319 lowest $289');
   },
 
-  async 'mentions a rare sale, until you dismiss it'({ page, start }) {
-    const deal = (name, ...points) => item(name, { offers: [{ ...shop('One', `https://one.com.au/${name}`, ...points), checkedAt: ago(0) }] }), note = page.locator('.sale'), reload = async () => { await page.reload(); await page.locator('#scr .rw').first().waitFor(); };
-    await start({ projects: [], items: [deal('Stove', [280, 60], [199, 3]), deal('Lamp', [100, 60], [70, 45], [100, 30], [70, 3])] });
-    assert.match(await note.innerText(), /^Stove\s*\$199, usually \$280, lowest \$199$/, 'the lamp is on sale half the time');
-    await note.locator('.to').click(); await settle(page); assert.match(await sheet(page).innerText(), /Stove[\s\S]*this price or lower about 5% of the time/); await page.keyboard.press('Escape'); await settle(page); assert.equal(await note.count(), 1, 'looking isn’t dismissing');
-    await button(page, 'Dismiss').click(); await settle(page); assert.equal(await note.count(), 0); await reload(); assert.equal(await note.count(), 0, 'it stays dismissed');
-    // A further drop is worth mentioning again, and so is another sale.
+  async 'mentions sales: small when unsure, larger when rare'({ page, start }) {
+    const deal = (name, ...points) => item(name, { offers: [{ ...shop('One', `https://one.com.au/${name}`, ...points), checkedAt: ago(0) }] }), small = page.locator('.sale'), large = page.locator('.rare'), reload = async () => { await page.reload(); await page.locator('#scr .rw').first().waitFor(); };
+    const rows = async where => (await where.locator('.rw').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
+    await start({ projects: [], items: [deal('Stove', [280, 60], [199, 3]), deal('Lamp', [100, 5], [70, 1])] });
+    assert.match(await large.innerText(), /^Rarely this cheap/); assert.deepEqual(await rows(large), ['Stove Usually $280 $199 lowest $199']); assert.match(await small.innerText(), /^Lamp\s*\$70, was \$100, lowest \$70$/, 'five days isn’t enough to go by');
+    await small.locator('.to').click(); await settle(page); assert.match(await sheet(page).innerText(), /Lamp[\s\S]*too soon to say what’s usual/); await page.keyboard.press('Escape'); await settle(page);
+    await large.locator('.op').click(); await settle(page); assert.match(await sheet(page).innerText(), /Stove[\s\S]*this price or lower about 5% of the time/); await page.keyboard.press('Escape'); await settle(page); assert.deepEqual([await large.count(), await small.count()], [1, 1], 'looking isn’t dismissing');
+    await button(page, 'Dismiss rare prices').click(); await settle(page); assert.deepEqual([await large.count(), await small.count()], [0, 1]); await button(page, 'Dismiss lower prices').click(); await settle(page); await reload(); assert.deepEqual([await large.count(), await small.count()], [0, 0], 'they stay dismissed');
+    // A further drop is worth mentioning again, and with several, each banner opens a list.
     const stove = (await read(page)).items.find(i => i.name === 'Stove'); stove.offers[0].history.push({ ...stove.offers[0].history[1], id: uid(), price: 150, at: ago(0) });
-    await fill(page, { items: [stove, deal('Tarp', [120, 60], [90, 2])] }); await reload(); assert.match(await note.innerText(), /^Cheaper than usual\s*Stove, Tarp$/);
-    await note.locator('.to').click(); await settle(page); assert.deepEqual((await sheet(page).locator('.rw').allInnerTexts()).map(t => t.replace(/\s+/g, ' ')), ['Stove One, usually $280 $150 lowest $150', 'Tarp One, usually $120 $90 lowest $90']);
-    await sheet(page).locator('.op', { hasText: 'Tarp' }).click(); await settle(page); await button(sheet(page), 'Got it').click(); await settle(page); await until(async () => /^Stove\s/.test(await note.innerText()), 'what you have isn’t mentioned');
+    await fill(page, { items: [stove, ...['Tarp', 'Tent', 'Towel'].map((n, i) => deal(n, [120, 60], [90 + i, 2])), deal('Cup', [20, 9], [15, 2]), deal('Pot', [60, 9], [48, 2])] }); await reload();
+    assert.deepEqual((await rows(large)).map(t => t.split(' ')[0]), ['Stove', 'Tarp']); assert.match(await small.innerText(), /^Cheaper than before\s*Cup, Pot$/);
+    await button(page, 'See the rest').click(); await settle(page); assert.deepEqual((await rows(sheet(page))).at(-1), 'Towel Usually $120 $92 lowest $92'); await page.keyboard.press('Escape'); await settle(page);
+    await small.locator('.to').click(); await settle(page); assert.deepEqual(await rows(sheet(page)), ['Cup Was $20 $15 lowest $15', 'Pot Was $60 $48 lowest $48']);
+    await sheet(page).locator('.op', { hasText: 'Pot' }).click(); await settle(page); await button(sheet(page), 'Got it').click(); await settle(page); await until(async () => /^Cup\s/.test(await small.innerText()), 'what you have isn’t mentioned');
   },
 
   async 'a project says which shop is cheapest'({ page, start }) {
@@ -418,7 +422,7 @@ const checks = {
   },
 };
 for (const width of [320, 360]) for (const colorScheme of ['light', 'dark']) checks[`fits ${width} px, ${colorScheme}`] = Object.assign(async ({ page, start }) => {
-  const d = withKits(); d.items.push(item('An unreasonably-long-product-name-without-many-breaks 3000 Professional Edition', { offers: [shop('A shop with a very long trading name Pty Ltd', 'https://www.long.com.au/x', [12999.95, 30], [11999.95, 3])] })); d.items.at(-1).offers[0].checkedAt = ago(0); d.items.at(-1).offers[0].history[1].price = 9999.95; await start(d); assert.equal(await page.locator('.sale').count(), 1);
+  const d = withKits(); d.items.push(item('An unreasonably-long-product-name-without-many-breaks 3000 Professional Edition', { offers: [shop('A shop with a very long trading name Pty Ltd', 'https://www.long.com.au/x', [12999.95, 30], [11999.95, 3])] })); d.items.at(-1).offers[0].checkedAt = ago(0); d.items.at(-1).offers[0].history[1].price = 9999.95; await start(d); assert.equal(await page.locator('.rare').count(), 1); d.items.at(-1).offers[0].history[0].at = ago(9); await fill(page, d); await page.reload(); await page.locator('.sale').waitFor();
   const fits = async where => { const wide = await page.evaluate(() => /* a row's tick hangs 9 px into the margin on purpose */ [...document.querySelectorAll('#scr, dialog[open] .sb, dialog[open], #bar, .tray, .shop, .rw')].filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + (e.className === 'rw' ? 9 : 1)).map(e => e.className || e.id || e.tagName)); assert.deepEqual(wide, [], `${where} scrolls sideways`); };
   await fits('Finds'); for (const name of ['An unreasonably', 'Camp mattress', 'Water filter']) { await row(page, name).locator('.op').click(); await settle(page); await fits(name); await page.keyboard.press('Escape'); await settle(page); }
   await button(page, 'Settings and backup').click(); await settle(page); await fits('Settings'); await page.keyboard.press('Escape'); await settle(page);

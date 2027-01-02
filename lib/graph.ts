@@ -34,7 +34,7 @@ export function usual(all: Span[], seen: string, today = Date.now()): string {
   const first = shortDay(all[0].at);
   if (all.length === 1) return `The lowest and only price seen since ${first}.`;
   const from = Date.parse(all[0].at), to = Math.max(Date.parse(now.at), Date.parse(seen) || 0), last = new Date(to).toISOString();
-  if (to - from < ENOUGH) return ''; // Too soon to say what's usual.
+  if (to - from < ENOUGH) return `It’s too soon to say what’s usual, with prices only since ${first}.`;
   const since = today - to < 7 * 864e5 ? `since ${first}` : `from ${first} to ${shortDay(last)}, when it was last checked`;
   const cheaper = (s: Span) => s.total < now.total / NEAR, dearer = (s: Span) => s.total > now.total * NEAR;
   const time = (fits: (s: Span) => boolean) => share(all.filter(fits).reduce((sum, s) => sum + lasted(s, to), 0) / (to - from));

@@ -70,12 +70,12 @@ function about(t: Thing, inKit: boolean) {
 }
 
 /** Only a kit has ticks, because putting something in one says you need it. Anywhere else, a find isn't a task. */
-export function Row({ thing: t, inKit = false, plain = false, note }: { thing: Thing; inKit?: boolean; plain?: boolean; /** Said in place of the usual line about it. */ note?: string }) {
+export function Row({ thing: t, inKit = false, plain = false, note }: { thing: Thing; inKit?: boolean; plain?: boolean; /** Said in place of the usual line about it, where it's shown as well as in its list. */ note?: string }) {
   const { open, push, sheets } = useApp(), { selecting, on, toggle, hold } = useSelect(t.id), picking = selecting && !plain && !inKit;
   const show = () => (sheets.length ? push : open)({ k: 'thing', id: t.chosen?.id ?? t.id });
   const price = t.state === 'have' || t.state === 'passed' ? null : t.price;
   const saved = !inKit && t.state !== 'have' && t.state !== 'passed' ? `saved ${age(t.createdAt)}` : '';
-  return <div className="rw" data-g={t.id}>
+  return <div className="rw" data-g={note ? undefined : t.id}>
     <button className="op" onClick={picking ? toggle : show} aria-pressed={picking ? on : undefined} {...(plain || inKit ? {} : hold)}>
       <Tile thing={t}/>
       <span className="tx"><b>{t.pinned && t.state !== 'have' && <Icon name="pin" className="pin"/>}{(t.chosen ?? t).name}</b>{t.notes && !inKit && <q>{t.notes}</q>}<span>{note ?? <>{about(t, inKit)}{saved && <>, <i>{saved}</i></>}</>}</span></span>

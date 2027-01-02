@@ -26,7 +26,7 @@ function Body({ sheet: s }: { sheet: OpenSheet }) {
     case 'shortlist': return <ShortlistSheet id={s.id} ids={s.ids} tags={s.tags}/>;
     case 'pass': return <PassSheet ids={s.ids}/>;
     case 'passed': return <PassedSheet/>;
-    case 'sales': return <SalesSheet ids={s.ids}/>;
+    case 'sales': return <SalesSheet rare={s.rare} ids={s.ids}/>;
     case 'search': return <SearchSheet/>;
     case 'settings': return <SettingsSheet/>;
   }

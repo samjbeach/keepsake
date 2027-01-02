@@ -114,24 +114,35 @@ test('how usual a price is', () => {
   assert.equal(says(100, [0, 250], [40, 280], [80, 251]), 'It’s been this price or lower about 60% of the time', 'a dollar either way is the same price');
   assert.equal(says(100, [0, 250], [70, 280]), 'It’s been cheaper than this about 70% of the time');
   assert.equal(says(100, [0, 250], [70, 252]), 'It’s been about this price');
-  assert.equal(says(100, [0, 250]), 'The lowest and only price seen'); assert.equal(says(20, [0, 280], [10, 250]), '', 'too soon to say'); assert.equal(usual([], ''), '');
+  assert.equal(says(100, [0, 250]), 'The lowest and only price seen'); assert.equal(says(20, [0, 280], [10, 250]), 'It’s too soon to say what’s usual, with prices only'); assert.equal(usual([], ''), '');
   const old = spans([{ at: at(0), total: 280, shop: 'One' }, { at: at(40), total: 250, shop: 'One' }]);
   assert.match(usual(old, '', Date.parse(at(90))), /less than 5% of the time from 1 Jan\S*(?: 2026)? to 10 Feb\S*(?: 2026)?, when it was last checked\.$/, 'nothing is assumed after the last check');
 });
 
-test('only a sale that’s rare for the thing itself is worth mentioning', () => {
+test('any clear fall is mentioned, and only a rare one is called rare', () => {
   const read = (price: number, days: number) => pt(price, days, { source: 'import' }), one = (...h: Point[]) => shop('One', ...h), fresh = (o: Offer): Offer => ({ ...o, checkedAt: daysAgo(0) });
-  const found = (...offers: Offer[]) => sales(buildWorld(data({ items: [newItem({ name: 'A', offers })] }))).map(s => [s.price, s.usually]);
-  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 3)))), [[199, 280]]);
-  assert.deepEqual(found(fresh(one(read(280, 90), read(189, 60), read(280, 57), read(199, 3)))), [[199, 280]], 'it has been lower, but hardly ever');
-  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 45), read(280, 30), read(199, 3)))), [], 'on often enough to be the price');
-  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 20)))), [], 'on for so long that it’s the price now');
-  assert.deepEqual(found(fresh(one(read(280, 20), read(199, 3)))), [], 'too soon to say what’s usual');
-  assert.deepEqual(found(fresh(one(read(280, 60), read(265, 3)))), [], 'not much off'); assert.deepEqual(found(fresh(one(read(20, 60), read(16, 3)))), [], 'nor is $4');
-  assert.deepEqual(found(one(read(280, 60), read(199, 5))), [], 'nobody has looked for days'); assert.deepEqual(found(fresh(one(read(280, 60), pt(199, 3)))), [], 'you typed it in');
-  assert.deepEqual(found(fresh(one(read(280, 60), read(180, 6), read(199, 3)))), [], 'on its way back up');
-  assert.deepEqual(found(fresh(one(read(280, 60))), fresh(shop('Two', read(199, 3)))), [], 'a cheaper shop isn’t a sale');
-  assert.deepEqual(found(fresh(one(read(190, 60))), fresh(shop('Two', read(280, 60), read(189, 3)))), [], 'nor is catching up with another shop');
+  const found = (...offers: Offer[]) => sales(buildWorld(data({ items: [newItem({ name: 'A', offers })] }))).map(s => [s.rare ? 'rare' : 'maybe', s.price, s.was])[0];
+  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 3)))), ['rare', 199, 280]);
+  assert.deepEqual(found(fresh(one(read(280, 90), read(189, 60), read(280, 57), read(199, 3)))), ['rare', 199, 280], 'it has been lower, but hardly ever');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(180, 6), read(199, 3)))), ['rare', 199, 280], 'a little of the way back up is still a sale');
+  // Mentioned, without vouching for it.
+  assert.deepEqual(found(fresh(one(read(280, 1), read(199, 0)))), ['maybe', 199, 280], 'the day after saving it');
+  assert.deepEqual(found(fresh(one(read(199, 20), read(280, 15), read(199, 3)))), ['maybe', 199, 280], 'saved while it was on sale');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(199, 45), read(280, 30), read(199, 3)))), ['maybe', 199, 280], 'on often enough to be the price');
+  assert.deepEqual(found(fresh(one(read(280, 60), read(265, 3)))), ['maybe', 265, 280], 'not much off'); assert.deepEqual(found(fresh(one(read(20, 60), read(16, 3)))), ['maybe', 16, 20]);
+  // Not sales at all.
+  assert.equal(found(fresh(one(read(280, 60), read(275, 3)))), undefined, 'hardly a change'); assert.equal(found(fresh(one(read(280, 60), read(199, 35)))), undefined, 'after a month it’s just the price');
+  assert.equal(found(fresh(one(read(280, 60), read(199, 9), read(280, 2)))), undefined, 'it’s over'); assert.equal(found(fresh(one(read(280, 60)))), undefined);
+  assert.equal(found(one(read(280, 60), read(199, 5))), undefined, 'nobody has looked for days'); assert.equal(found(fresh(one(read(280, 60), pt(199, 3)))), undefined, 'you typed it in');
+  assert.equal(found(fresh(one(read(280, 60))), fresh(shop('Two', read(199, 3)))), undefined, 'a cheaper shop isn’t a sale');
+  assert.equal(found(fresh(one(read(190, 60))), fresh(shop('Two', read(280, 60), read(189, 3)))), undefined, 'nor is catching up with another shop');
+});
+
+test('it’s the same sale until the price falls clearly again', () => {
+  const a = pt(280, 60, { source: 'import' }), b = pt(199, 6, { source: 'import' }), id = (...more: Point[]) => sales(buildWorld(data({ items: [newItem({ name: 'A', offers: [{ ...shop('One', a, b, ...more), checkedAt: daysAgo(0) }] })] })))[0].id, next = (price: number) => pt(price, 1, { source: 'import' });
+  assert.equal(id(), b.id); assert.equal(id(next(205)), b.id, 'up a little'); assert.equal(id(next(195)), b.id, 'down a little');
+  const more = next(150); assert.equal(id(more), more.id, 'down a lot');
+  const again = next(199); assert.equal(id(pt(280, 3, { source: 'import' }), again), again.id, 'the next sale');
 });
 
 test('sales are only mentioned for what you might still choose', () => {

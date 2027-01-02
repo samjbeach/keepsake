@@ -78,7 +78,11 @@ svg { display: block; }
 .sale .to span { color: var(--mut); }
 .sale .to .num { white-space: normal; }
 .sale i { display: inline-block; font-style: normal; }
-.sale .ib { color: var(--mut); }
+.sale .ib, .rare .ib { color: var(--mut); }
+.rare { margin-top: 16px; padding: 4px 18px; border-radius: 24px; background: var(--sf2); }
+.rare .hd { display: flex; align-items: center; justify-content: space-between; margin-right: -12px; }
+.rare .rw { min-height: 74px; border-color: color-mix(in oklab, var(--mut) 22%, transparent); }
+.rare .rw:last-child { border: 0; }
 
 /* ---------- tiles: filled means you have it, outlined means you don't ---------- */
 .tl { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 22%; flex: none; overflow: hidden; container-type: inline-size; color: var(--mut); }
