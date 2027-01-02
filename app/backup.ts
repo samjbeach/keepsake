@@ -1,11 +1,8 @@
 import { useState } from 'react';
+import { rememberBackup } from '@/lib/backups';
 import { count } from '@/lib/format';
 import { exportBackup } from '@/lib/store';
 import { useApp } from './state';
-
-const KEY = 'keepsake.lastBackup';
-export function lastBackupAt() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
-export function rememberBackup() { try { localStorage.setItem(KEY, new Date().toISOString()); } catch { /* Only for the reminder. */ } }
 
 export function useBackup() {
   const { say } = useApp(), [busy, setBusy] = useState(false);

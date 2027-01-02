@@ -8,6 +8,7 @@ import { loadRates } from '@/lib/rates';
 import * as store from '@/lib/store';
 import type { Batch } from '@/lib/store';
 import { buildWorld, type World } from '@/lib/things';
+import { useDrive } from './drive';
 
 export type Tab = 'finds' | 'kits' | 'owned';
 export type View = { tab: Tab; kit?: string; depth: number };
@@ -36,6 +37,8 @@ type App = {
   selected: string[] | null; select: (ids: string[] | null) => void;
   canRead: boolean; setCanRead: (on: boolean) => void;
   checking: boolean; checked: Summary | null; checkPrices: (only?: string) => Promise<void>;
+  /** Backing up to Google Drive, if it's set up. */
+  drive: ReturnType<typeof useDrive>;
   replaceAll: (data: Data) => void; getRates: () => Promise<Rates>;
 };
 const Context = createContext<App>(null!);
@@ -86,7 +89,7 @@ export function AppState({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View>(firstView), viewNow = useRef(view);
   const [sheets, setSheets] = useState<OpenSheet[]>([]), serial = useRef(0), [toast, setToast] = useState<Toast | null>(null), [selected, select] = useState<string[] | null>(null);
   const [canRead, setCanRead] = useState(() => !!importSettings()), [checking, setChecking] = useState(false), [checked, setChecked] = useState(lastCheck);
-  const world = useMemo(() => buildWorld(data, rates), [data, rates]);
+  const world = useMemo(() => buildWorld(data, rates), [data, rates]), drive = useDrive(data, ready);
 
   const show = useCallback((next: Data, moving = true) => { latest.current = next; if (moving) glide(() => setData(next)); else setData(next); }, []);
   const reload = useCallback(async () => {
@@ -164,7 +167,7 @@ export function AppState({ children }: { children: ReactNode }) {
   }, [ready, canRead, checkPrices]);
 
   const app: App = {
-    data, world, rates, ready, loadError, reload, view, go, openKit, back, sheets, act, say, toast, selected, select, canRead, setCanRead, checking, checked, checkPrices, getRates,
+    data, world, rates, ready, loadError, reload, view, go, openKit, back, sheets, act, say, toast, selected, select, canRead, setCanRead, checking, checked, checkPrices, drive, getRates,
     open: sheet => setSheets([{ ...sheet, n: ++serial.current }]), push: sheet => setSheets(s => [...s, { ...sheet, n: ++serial.current }]), pop: () => setSheets(s => s.slice(0, -1)), close: () => setSheets([]),
     replaceAll: next => show(next),
   };

@@ -28,3 +28,6 @@ export async function readLink(url: string): Promise<{ title: string; by: string
   const { title, author_name: by } = await res.json();
   return { title: String(title ?? '').trim().slice(0, 200), by: String(by ?? '').trim().slice(0, 120) };
 }
+
+/** A search for what other people thought of something. */
+export const reviewsOn = (where: 'YouTube' | 'Google', name: string) => `https://www.${where === 'YouTube' ? 'youtube.com/results?search_query' : 'google.com/search?q'}=${encodeURIComponent(`${name} review`)}`;

@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Copy } from '@/components/copy';
 import { Icon } from '@/components/icons';
 import { patch } from '@/lib/actions';
 import { findLink } from '@/lib/format';
-import { linkSource, linkTitle, readLink, thumbnail, tidyLink } from '@/lib/links';
+import { linkSource, linkTitle, readLink, reviewsOn, thumbnail, tidyLink } from '@/lib/links';
 import type { Link } from '@/lib/model';
 import type { Thing } from '@/lib/things';
 import { haptic, useApp } from '../state';
@@ -45,6 +46,7 @@ export function Links({ thing: t }: { thing: Thing }) {
     {t.links.map(l => <div className="shop lk" key={l.id}><a href={l.url} target="_blank" rel="noopener noreferrer"><Thumb url={l.url}/><span className="n">{linkTitle(l)}<small>{linkSource(l)}</small></span></a><button className="ib" aria-label={`Rename or remove ${linkTitle(l)}`} onClick={() => push({ k: 'link', id: t.id, link: l.id })}><Icon name="more"/></button></div>)}
     <form className="inl" onSubmit={add}><input className="fd" aria-label="Add a link" placeholder="Paste a link" inputMode="url" autoComplete="off" autoCapitalize="off" enterKeyHint="done" value={text} onChange={e => { setText(e.target.value); setError(''); }}/><button className="sm" aria-label="Add link" disabled={!text.trim() || t.links.length >= 60}>Add</button></form>
     {error && <p className="err" role="alert" style={{ marginTop: 0 }}>{error}</p>}
+    <p className="mut">Look for reviews on <a href={reviewsOn('YouTube', t.name)} target="_blank" rel="noopener noreferrer">YouTube</a> or <a href={reviewsOn('Google', t.name)} target="_blank" rel="noopener noreferrer">Google</a></p>
   </>;
 }
 
@@ -54,6 +56,6 @@ export function LinkSheet({ id, link: linkId }: { id: string; link: string }) {
   if (!link) return null;
   return <><div className="sb"><h2>Link</h2>
     <label className="lb" htmlFor="link-title" style={{ paddingTop: 0 }}>Title</label><input className="fd" id="link-title" maxLength={200} autoComplete="off" placeholder={linkTitle({ ...link, title: '' })} {...title.bind}/>
-    <p className="hint" style={{ overflowWrap: 'anywhere' }}>{link.url}</p>
+    <div className="hint"><span style={{ flex: 1, overflowWrap: 'anywhere' }}>{link.url}</span><Copy text={link.url} label="Copy the link" done="Link copied"/></div>
   </div><div className="sf"><button className="go alt" onClick={() => { pop(); void change(links => links.filter(l => l.id !== linkId), 'Link removed'); }}>Remove</button><button className="go" onClick={pop}>Done</button></div></>;
 }

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Copy } from '@/components/copy';
 import { Icon } from '@/components/icons';
 import { Tile, useLook } from '@/components/picture';
 import { Flag, Row, useByHand, useGot } from '@/components/row';
@@ -21,7 +22,7 @@ function Hero({ thing }: { thing: Thing }) {
 }
 function Title({ thing }: { thing: Thing }) {
   const { push } = useApp();
-  return <div className="ttl"><h2>{thing.name}</h2><button className="ib" aria-label="Name, tags, picture and more" onClick={() => push({ k: 'more', id: thing.id })}><Icon name="more"/></button></div>;
+  return <div className="ttl"><h2>{thing.name}</h2><Copy text={thing.name} label="Copy the name" done="Name copied"/><button className="ib" aria-label="Name, tags, picture and more" onClick={() => push({ k: 'more', id: thing.id })}><Icon name="more"/></button></div>;
 }
 function Notes({ thing }: { thing: Thing }) {
   const { act } = useApp(), notes = useDraft(thing.notes, value => void act(d => patch(d, thing, { notes: value })));
@@ -69,7 +70,7 @@ function Shops({ thing }: { thing: Thing }) {
   return <>
     <div className="sec"><h3>Shops</h3><span className="inl" style={{ padding: 0 }}>{canRead && thing.state === 'want' && item.offers.some(o => o.url) && <button className="sm" style={{ height: 42 }} disabled={checking} onClick={() => void checkPrices(thing.id)}>{checking ? 'Checking' : 'Check now'}</button>}<button className="sm" style={{ height: 42 }} onClick={() => push({ k: 'shop', id: thing.id })}>Add a shop</button></span></div>
     {rows.map(({ offer, point, cost }) => <div className="shop" key={offer.id}>
-      <span className="n">{offer.url ? <a href={offer.url} target="_blank" rel="noopener noreferrer">{offer.shop}</a> : offer.shop}<small>{[!point ? 'No price yet' : `Checked ${ago(offer.checkedAt ?? point.at)}`, point && point.currency !== 'AUD' && money(point.price, point.currency), point?.shipping ? `with ${point.currency === 'AUD' ? aud(point.shipping) : money(point.shipping, point.currency)} shipping` : ''].filter(Boolean).join(', ')}</small>{canRead && thing.byHand.includes(offer) && <small className="by"><Icon name="flag"/><span>{offer.missed?.why ?? 'There’s no link to read.'}</span></small>}</span>
+      <span className="n">{offer.url ? <><a href={offer.url} target="_blank" rel="noopener noreferrer">{offer.shop}</a><Copy text={offer.url} label={`Copy the link to ${offer.shop}`} done="Link copied"/></> : offer.shop}<small>{[!point ? 'No price yet' : `Checked ${ago(offer.checkedAt ?? point.at)}`, point && point.currency !== 'AUD' && money(point.price, point.currency), point?.shipping ? `with ${point.currency === 'AUD' ? aud(point.shipping) : money(point.shipping, point.currency)} shipping` : ''].filter(Boolean).join(', ')}</small>{canRead && thing.byHand.includes(offer) && <small className="by"><Icon name="flag"/><span>{offer.missed?.why ?? 'There’s no link to read.'}</span></small>}</span>
       {cost ? <b className="num">{cost.estimated && '≈ '}{aud(cost.total)}</b> : point && <span className="bad">Rate needed</span>}
       <button className="sm" onClick={() => push({ k: 'shop', id: thing.id, offer: offer.id })}>{point ? 'Update' : 'Add price'}</button>
     </div>)}

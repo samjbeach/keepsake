@@ -19,7 +19,7 @@ type Props = { text?: string; name?: string; project?: string; kit?: string; hin
 export function AddSheet({ text: first = '', name: givenName = '', project: forProject = '', kit: forKit = '', hint = '' }: Props) {
   const { world, data, act, close, push, go, view, canRead, getRates } = useApp();
   const [text, setText] = useState(first), [typed, setTyped] = useState<string | null>(givenName || null), [image, setImage] = useState(''), [art, setArt] = useState({ art: '', tint: '' }), [picking, setPicking] = useState(false), [shop, setShop] = useState(''), [price, setPrice] = useState(blankPrice);
-  const [notes, setNotes] = useState(''), [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject), [tags, setTags] = useState(() => world.things.get(forProject)?.tags ?? []);
+  const [notes, setNotes] = useState(''), [exact, setExact] = useState(!!forProject), [have, setHave] = useState(false), [kits, setKits] = useState<string[]>(forKit ? [forKit] : []), [project, setProject] = useState(forProject), [list, setList] = useState<string | null>(null), [naming, setNaming] = useState(false), [tags, setTags] = useState(() => world.things.get(forProject)?.tags ?? []);
   const [reading, setReading] = useState(false), [unread, setUnread] = useState(''), [note, setNote] = useState(hint), [error, setError] = useState(''), [saving, setSaving] = useState(false);
 
   const found = findLink(text); let url = '';
@@ -28,10 +28,14 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
   const saved = url ? data.items.find(i => i.offers.some(o => o.url === url)) : undefined;
   // The decision may have been about the whole project this was an option for.
   const was = saved && world.things.get(saved.id), gone = [was, was?.of && world.things.get(was.of.id)].find(t => t?.state === 'passed');
-  const target = world.things.get(project), places = placesFor(world, { name, picture: matchPicture(name) });
+  const target = world.things.get(project), near = placesFor(world, { name, picture: matchPicture(name) }), places = target && !near.includes(target) ? [target, ...near] : near;
+
+  // A new shortlist can be named here. One that's already in Finds by that name is used instead.
+  const made = product && !have && !target ? list?.trim() ?? '' : '', already = (called: string) => world.open.find(o => o.project && o.name.toLowerCase() === called.trim().toLowerCase());
+  const named = () => { setNaming(false); const same = list?.trim() && already(list); if (same) compare(same.id); else if (!list?.trim()) setList(null); };
 
   // An option starts with its shortlist's tags, where you can see them and take them off.
-  const compare = (id: string) => { const was = target?.tags ?? [], next = id === project ? '' : id; setProject(next); setTags(t => [...new Set([...t.filter(x => !was.includes(x)), ...world.things.get(next)?.tags ?? []])]); };
+  const compare = (id: string) => { setList(null); const was = target?.tags ?? [], next = id === project ? '' : id; setProject(next); setTags(t => [...new Set([...t.filter(x => !was.includes(x)), ...world.things.get(next)?.tags ?? []])]); };
 
   // With a relay set up, the shop's own page fills in the rest. Anything you've typed is left alone.
   const touched = useRef({ name: false, price: false }); // A shared title is only a guess, so the page can replace it.
@@ -59,13 +63,13 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
     e.preventDefault(); if (saving || saved || !name) return;
     setError(''); setSaving(true);
     try {
-      const at = have ? new Date().toISOString() : null; let make: () => Batch, id: string;
+      const at = have ? new Date().toISOString() : null, into = made ? already(made)?.id ?? '' : project, fresh = made && !into ? newProject({ name: made.slice(0, 80), shortlist: true }) : undefined; let make: () => Batch, id: string;
       if (product) {
         const point = toPoint(price, price.currency !== 'AUD' && !price.rate ? await getRates() : {});
         if (point && !shop.trim()) throw new Error('Which shop is that price from?');
         const offer: Offer = { id: crypto.randomUUID(), shop: shop.trim(), url, history: point ? [point] : [] };
-        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: project || null, tags, offers: shop.trim() && (url || point) ? [unread ? miss(offer, unread) : offer] : [] });
-        id = have || !project ? item.id : project; make = () => ({ items: [item] });
+        const item = newItem({ name: name.slice(0, 200), notes: notes.trim(), image, ...art, archivedAt: at, projectId: fresh?.id ?? (into || null), tags, offers: shop.trim() && (url || point) ? [unread ? miss(offer, unread) : offer] : [] });
+        id = have ? item.id : fresh?.id ?? (into || item.id); make = () => ({ items: [item], projects: fresh && [fresh] });
       } else {
         const gap = newProject({ name: name.slice(0, 80), notes: notes.trim(), tags, haveAt: at, ...art });
         id = gap.id; make = () => ({ projects: [gap] });
@@ -75,9 +79,9 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
         const batch = make();
         if (chooses) batch.projects = d.projects.filter(p => p.id === project && !p.chosenId).map(p => ({ ...p, chosenId: id }));
         // If the kit already holds this project, that place now stands for the new option.
-        batch.kits = d.kits.filter(k => kits.includes(k.id) && !k.lines.includes(id) && !(project && k.lines.includes(project))).map(k => ({ ...k, lines: [...k.lines, id] }));
+        batch.kits = d.kits.filter(k => kits.includes(k.id) && !k.lines.includes(id) && !(into && k.lines.includes(into))).map(k => ({ ...k, lines: [...k.lines, id] }));
         return batch;
-      }, target ? `${name} added to ${target.name}` : `${name} saved`, true);
+      }, target || made ? `${name} added to ${target?.name ?? made}` : `${name} saved`, true);
       if (!ok) return;
       haptic(10); close();
       const tab = have ? 'owned' : 'finds';
@@ -112,7 +116,9 @@ export function AddSheet({ text: first = '', name: givenName = '', project: forP
       {!url && exact && <><label className="lb" htmlFor="at">Shop <small>optional</small></label><input className="fd" id="at" autoComplete="off" maxLength={120} value={shop} onChange={e => setShop(e.target.value)}/></>}
       {product && !have && <PriceFields draft={price} set={d => { touched.current.price = true; setPrice(d); }} label={url && shop ? `Price at ${shop}` : 'Price'}/>}
       <div className="seg" role="group" aria-label="Do you have it?"><button type="button" aria-pressed={!have} onClick={() => setHave(false)}>Want it</button><button type="button" aria-pressed={have} onClick={() => setHave(true)}>Have it</button></div>
-      {product && !forProject && places.length > 0 && <><div className="sec"><h3>Put it on a shortlist</h3></div><div className="chips wrap">{places.map(t => <button type="button" key={t.id} className="ch" aria-pressed={project === t.id} onClick={() => compare(t.id)}>{project === t.id && <Icon name="ok"/>}<span>{t.name}</span></button>)}</div></>}
+      {product && !forProject && (!have || places.length > 0) && <><div className="sec"><h3>Put it on a shortlist</h3></div><div className="chips wrap">{places.map(t => <button type="button" key={t.id} className="ch" aria-pressed={project === t.id} onClick={() => compare(t.id)}>{project === t.id && <Icon name="ok"/>}<span>{t.name}</span></button>)}{have ? null
+        : naming ? <label className="ch ty wide"><Icon name="plus"/><input autoFocus aria-label="Name the new shortlist" placeholder="Tent, kettle…" maxLength={80} autoComplete="off" enterKeyHint="done" value={list ?? ''} onChange={e => setList(e.target.value)} onBlur={named} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); /* It never saves the whole form. */ e.currentTarget.blur(); } }}/></label>
+        : <button type="button" className="ch" aria-pressed={!!made} onClick={() => { if (made) setList(null); else { compare(''); setNaming(true); } }}><Icon name={made ? 'ok' : 'plus'}/><span>{made || 'New shortlist'}</span></button>}</div></>}
       {!(target && !have) && world.kits.length > 0 && <><div className="sec"><h3>Put it in a kit</h3></div><div className="chips wrap">{world.kits.map(({ kit }) => { const on = kits.includes(kit.id); return <button type="button" key={kit.id} className="ch" aria-pressed={on} onClick={() => setKits(on ? kits.filter(k => k !== kit.id) : [...kits, kit.id])}>{on && <Icon name="ok"/>}<span>{kit.name}</span></button>; })}</div></>}
     </>}
     {error && <p className="err" role="alert">{error}</p>}

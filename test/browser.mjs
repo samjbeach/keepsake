@@ -300,6 +300,46 @@ const checks = {
     await page.keyboard.press('Escape'); await settle(page); await button(page, 'cooking').click(); await settle(page); assert.equal(await page.locator('#scr .rw').count(), 2); await button(page, 'New shortlist').click(); await settle(page); assert.equal(await button(tags(), 'cooking').getAttribute('aria-pressed'), 'true', 'it starts with the tag you’re looking at');
   },
 
+  async 'a new shortlist while saving something'({ page, start }) {
+    await start(withKits());
+    const list = () => sheet(page).getByLabel('Name the new shortlist'), add = async text => { await button(page, 'Save something').click(); await settle(page); await sheet(page).getByLabel('Paste a link, or just name it').fill(text); }, named = (d, n) => [...d.items, ...d.projects].find(x => x.name === n);
+    await add('https://www.bcf.com.au/p/nemo-tensor'); await sheet(page).getByLabel('Name', { exact: true }).fill('Nemo Tensor'); await button(sheet(page), 'New shortlist').click(); await list().fill('Sleeping mat'); await list().press('Enter'); assert.equal(await isOpen(page), true, 'Enter only names it');
+    assert.equal(await button(sheet(page), 'Sleeping mat').getAttribute('aria-pressed'), 'true'); await button(sheet(page), 'Hike').click(); await button(sheet(page), 'Save find').click(); await toast(page, 'Nemo Tensor added to Sleeping mat'); await settle(page);
+    let d = await read(page); const mat = named(d, 'Sleeping mat'); assert.equal(mat.shortlist, true); assert.equal(named(d, 'Nemo Tensor').projectId, mat.id); assert.ok(d.kits.find(k => k.name === 'Hike').lines.includes(mat.id), 'the shortlist holds the place'); assert.match(await row(page, 'Sleeping mat').innerText(), /1 option/);
+    // Saving straight from the name field works, and a name that's taken uses the one that's there.
+    await add('https://www.bcf.com.au/p/helinox-chair'); await button(sheet(page), 'New shortlist').click(); await list().fill('Chair'); await button(sheet(page), 'Save find').click(); await toast(page, 'added to Chair'); await settle(page);
+    await add('https://www.bcf.com.au/p/sawyer-squeeze'); await button(sheet(page), 'New shortlist').click(); await list().fill('water FILTER'); await list().press('Enter'); assert.equal(await button(sheet(page), 'Water filter').getAttribute('aria-pressed'), 'true'); await button(sheet(page), 'Add option').click(); await toast(page, 'added to Water filter'); await settle(page);
+    d = await read(page); assert.equal(d.projects.filter(p => /water filter/i.test(p.name)).length, 1); assert.equal(d.projects.length, 4); assert.equal(d.items.filter(i => i.projectId === named(d, 'Water filter').id).length, 1);
+    // Changing your mind leaves nothing behind.
+    await add('https://www.bcf.com.au/p/a-mug'); await button(sheet(page), 'New shortlist').click(); await list().fill('Mugs'); await list().press('Enter'); await button(sheet(page), 'Mugs').click(); await button(sheet(page), 'Save find').click(); await toast(page, 'A mug saved'); assert.equal((await read(page)).projects.length, 4);
+    await button(page, 'Undo').click(); await settle(page); await add('https://www.bcf.com.au/p/b-mug'); await button(sheet(page), 'New shortlist').click(); await list().fill('Mugs'); await button(sheet(page), 'Save find').click(); await toast(page, 'added to Mugs'); await button(page, 'Undo').click(); await until(async () => (await read(page)).projects.length === 4, 'undo takes back both');
+  },
+
+  async 'copying a name or link, and looking for reviews'({ page, start, context }) {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']); await start(withKits()); const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await row(page, 'Jetboil').locator('.op').click(); await settle(page);
+    await button(sheet(page), 'Copy the name').click(); await toast(page, 'Name copied'); assert.equal(await copied(), 'Jetboil MiniMo'); await button(sheet(page), 'Copy the link to Snowys').click(); await toast(page, 'Link copied'); assert.equal(await copied(), 'https://www.snowys.com.au/c');
+    assert.equal(await sheet(page).getByRole('link', { name: 'YouTube' }).getAttribute('href'), 'https://www.youtube.com/results?search_query=Jetboil%20MiniMo%20review');
+  },
+
+  async 'backs up to Google Drive by itself'({ page, start }) {
+    await page.clock.install(); const got = [], script = 'https://script.google.com/macros/s/AKfycbx-long_enough1/exec'; let answer = { saved: true };
+    await page.route('https://script.google.com/**', r => { const q = r.request(); got.push({ url: q.url(), type: q.headers()['content-type'], ...JSON.parse(q.postData()) }); return r.fulfill(answer ? { json: answer, headers: { 'access-control-allow-origin': '*' } } : { body: '<html>Sign in</html>', headers: { 'access-control-allow-origin': '*' } }); });
+    const wait = async ms => { await page.clock.runFor(ms); await page.waitForTimeout(150); }, pause = () => page.clock.runFor(600), settings = async () => { await button(page, 'Settings and backup').click(); await pause(); }, leave = async () => { await page.keyboard.press('Escape'); await pause(); }, say = text => page.locator('#toast.on', { hasText: text }).waitFor();
+    await start(withKits()); await wait(20000); assert.equal(got.length, 0, 'nothing is sent unless you ask');
+    await settings(); await sheet(page).getByLabel('Script address').fill('https://script.google.com/home/projects/x/edit'); await button(sheet(page), 'Turn on').click(); assert.match(await sheet(page).getByRole('alert').innerText(), /ends in \/exec/);
+    answer = null; await sheet(page).getByLabel('Script address').fill(script); await button(sheet(page), 'Turn on').click(); await until(async () => /not your script/.test(await sheet(page).innerText()), 'it says what’s wrong'); assert.equal(await page.evaluate(() => localStorage.getItem('keepsake.drive')), null, 'a wrong address isn’t kept');
+    answer = { saved: true }; await button(sheet(page), 'Turn on').click(); await say('Backed up to Google Drive'); assert.equal(got.at(-1).items.length, 6); assert.match(got.at(-1).url, /exec\?from=[a-z0-9]{4}$/); assert.match(got.at(-1).type, /^text\/plain/); assert.match(await sheet(page).innerText(), /Backed up today/); await leave();
+    const sent = got.length; await wait(60000); assert.equal(got.length, sent, 'nothing changed');
+    const change = async text => { await row(page, 'Jetboil').locator('.op').click(); await pause(); await sheet(page).getByLabel('Notes').fill(text); await leave(); await page.waitForTimeout(200); };
+    await change('For Tassie'); assert.equal(got.length, sent, 'it waits for you to finish'); await wait(11000); assert.equal(got.length, sent + 1); assert.equal(got.at(-1).items.find(i => i.name.startsWith('Jetboil')).notes, 'For Tassie');
+    // A failure is tried again by itself, and only mentioned on Finds once it has gone on for days.
+    answer = { error: 'Drive is full' }; await change('Or not'); await wait(11000); assert.equal(got.length, sent + 2); await wait(30000); assert.equal(got.length, sent + 2, 'not over and over'); assert.equal(await page.locator('.nudge').count(), 0);
+    await page.evaluate(days => { const d = JSON.parse(localStorage.getItem('keepsake.drive')); localStorage.setItem('keepsake.drive', JSON.stringify({ ...d, since: days })); }, ago(3)); await page.reload(); await page.locator('.nudge').waitFor(); assert.match(await page.locator('.nudge').innerText(), /last backup to Google Drive was today\. The script in your Google account said: Drive is full/);
+    answer = { saved: true }; await wait(5 * 60000 + 1000); await until(async () => await page.locator('.nudge').count() === 0, 'it got through'); assert.equal(got.at(-1).items.find(i => i.name.startsWith('Jetboil')).notes, 'Or not');
+    await settings(); await button(sheet(page), 'Turn off').click(); await say('backups are off'); await leave(); const last = got.length; await change('Quiet'); await wait(20000); assert.equal(got.length, last);
+  },
+
   async 'selecting several'({ page, start }) {
     await start(withKits());
     await button(page, 'Select').click(); await row(page, 'Jetboil').locator('.op').click(); await row(page, 'Garmin').locator('.op').click(); await button(page, 'Next').click(); await settle(page);
@@ -436,7 +476,7 @@ async function run(name) {
   page.setDefaultTimeout(5000); page.on('pageerror', e => problems.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) problems.push(m.text()); });
   await context.route(u => u.hostname !== 'localhost', r => r.abort()); // nothing real is contacted
   const start = async data => { await page.goto(server.url); await page.locator('h1').waitFor(); await fill(page, data); await page.reload(); await page.locator('#scr .rw').first().waitFor(); };
-  try { await checks[name]({ page, start, url: server.url, state: server.state }); assert.deepEqual(problems, []); console.log(`✓ ${name}`); }
+  try { await checks[name]({ page, start, context, url: server.url, state: server.state }); assert.deepEqual(problems, []); console.log(`✓ ${name}`); }
   catch (e) { failed++; console.log(`✗ ${name}\n    ${e.message.split('\n').slice(0, 14).join('\n    ')}\n    ${(e.stack.match(/browser\.mjs:\d+/g) ?? []).slice(0, 3).join(' ')}`); if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `fail-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); }
   finally { await context.close(); server.stop(); }
 }
