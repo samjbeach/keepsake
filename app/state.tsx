@@ -8,7 +8,7 @@ import { loadRates } from '@/lib/rates';
 import * as store from '@/lib/store';
 import type { Batch } from '@/lib/store';
 import { buildWorld, type World } from '@/lib/things';
-import { useDrive } from './drive';
+import { useAutoBackup } from './autobackup';
 
 export type Tab = 'finds' | 'kits' | 'owned';
 export type View = { tab: Tab; kit?: string; depth: number };
@@ -37,8 +37,8 @@ type App = {
   selected: string[] | null; select: (ids: string[] | null) => void;
   canRead: boolean; setCanRead: (on: boolean) => void;
   checking: boolean; checked: Summary | null; checkPrices: (only?: string) => Promise<void>;
-  /** Backing up to Google Drive, if it's set up. */
-  drive: ReturnType<typeof useDrive>;
+  /** Backing up to a file you picked, if you have. */
+  backup: ReturnType<typeof useAutoBackup>;
   replaceAll: (data: Data) => void; getRates: () => Promise<Rates>;
 };
 const Context = createContext<App>(null!);
@@ -89,7 +89,7 @@ export function AppState({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View>(firstView), viewNow = useRef(view);
   const [sheets, setSheets] = useState<OpenSheet[]>([]), serial = useRef(0), [toast, setToast] = useState<Toast | null>(null), [selected, select] = useState<string[] | null>(null);
   const [canRead, setCanRead] = useState(() => !!importSettings()), [checking, setChecking] = useState(false), [checked, setChecked] = useState(lastCheck);
-  const world = useMemo(() => buildWorld(data, rates), [data, rates]), drive = useDrive(data, ready);
+  const world = useMemo(() => buildWorld(data, rates), [data, rates]), backup = useAutoBackup(data, ready), { ask } = backup;
 
   const show = useCallback((next: Data, moving = true) => { latest.current = next; if (moving) glide(() => setData(next)); else setData(next); }, []);
   const reload = useCallback(async () => {
@@ -110,15 +110,16 @@ export function AppState({ children }: { children: ReactNode }) {
   }, []);
 
   // Changes are saved one after another, each worked out from the result of the last.
-  const queue = useRef(Promise.resolve(true));
+  const queue = useRef(Promise.resolve(true)), running = useRef(false);
   const act: App['act'] = useCallback((make, note, quiet = false) => queue.current = queue.current.then(async () => {
     try {
       const { data: next, undo } = await store.commit(make(latest.current));
       show(next, !quiet);
+      if (!running.current) void ask(); // Not for prices Keepsake checked by itself.
       if (note) say(typeof note === 'string' ? note : note(buildWorld(next, ratesNow.current)), { label: 'Undo', run: () => { haptic(8); void act(() => undo); setToast(null); } });
       return true;
     } catch (e) { say((e as Error).message); void reload(); return false; }
-  }), [reload, say, show]);
+  }), [reload, say, show, ask]);
 
   // Kits and tabs are browser history, so Android's back gesture steps out of them.
   useEffect(() => {
@@ -140,7 +141,6 @@ export function AppState({ children }: { children: ReactNode }) {
   }, [move]);
   const openKit = useCallback((kit: string) => { haptic(5); move({ tab: 'kits', kit, depth: viewNow.current.depth + 1 }); }, [move]);
 
-  const running = useRef(false);
   const checkPrices = useCallback(async (only = '') => {
     if (running.current || !importSettings()) return;
     const due = dueOffers(buildWorld(latest.current, ratesNow.current), { force: !!only, only: only === 'all' ? '' : only });
@@ -167,7 +167,7 @@ export function AppState({ children }: { children: ReactNode }) {
   }, [ready, canRead, checkPrices]);
 
   const app: App = {
-    data, world, rates, ready, loadError, reload, view, go, openKit, back, sheets, act, say, toast, selected, select, canRead, setCanRead, checking, checked, checkPrices, drive, getRates,
+    data, world, rates, ready, loadError, reload, view, go, openKit, back, sheets, act, say, toast, selected, select, canRead, setCanRead, checking, checked, checkPrices, backup, getRates,
     open: sheet => setSheets([{ ...sheet, n: ++serial.current }]), push: sheet => setSheets(s => [...s, { ...sheet, n: ++serial.current }]), pop: () => setSheets(s => s.slice(0, -1)), close: () => setSheets([]),
     replaceAll: next => show(next),
   };

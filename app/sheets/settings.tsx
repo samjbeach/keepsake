@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { lastBackupAt, rememberBackup } from '@/lib/backups';
+import { canPick, lastBackupAt, rememberBackup } from '@/lib/backups';
 import { ago, count, day } from '@/lib/format';
 import { importSettings, saveImportSettings } from '@/lib/importer';
 import type { Data } from '@/lib/model';
@@ -9,25 +9,18 @@ import { useApp } from '../state';
 
 const size = (d: Data) => [count(d.items.length + d.projects.length, 'thing'), d.kits.length && count(d.kits.length, 'kit')].filter(Boolean).join(' and ');
 
-/** Backing up without being asked, through a script in your own Google account. */
-function DriveBackup() {
-  const { say, drive: { drive, sending, backUp, connect, stop } } = useApp(), [address, setAddress] = useState(drive?.url ?? ''), [error, setError] = useState(''), on = !!drive && address.trim() === drive.url;
-  async function save(e: FormEvent) {
-    e.preventDefault(); setError('');
-    if (on || !address.trim()) { stop(); setAddress(''); say('Google Drive backups are off. The ones in your Drive stay there'); return; }
-    try { await connect(address); say('Backed up to Google Drive'); } catch (e) { setError((e as Error).message); }
-  }
-  return <><div className="sec"><h3>Back up to Google Drive</h3></div>
-    <p className="mut">Saves a copy to your own Drive soon after anything changes, and keeps one from each of the last 30 days you used it. It needs a small script in your Google account, which takes about five minutes to set up. <a href="https://github.com/samjbeach/keepsake#back-up-to-google-drive" target="_blank" rel="noopener noreferrer">How to set it up</a></p>
-    {drive && <div className="shop" style={{ marginTop: 6 }}><span className="n">Google Drive<small>{sending ? 'Backing up now' : drive.problem ? `${drive.problem} Last backed up ${ago(drive.at)}.` : `Backed up ${ago(drive.at)}`}</small></span><button className="sm" disabled={sending} onClick={() => void backUp()}>Back up</button></div>}
-    <form onSubmit={e => void save(e)}><label className="lb" htmlFor="drive">Script address</label><input className="fd" id="drive" type="url" inputMode="url" autoComplete="off" placeholder="https://script.google.com/…/exec" value={address} onChange={e => { setAddress(e.target.value); setError(''); }}/>
-      {error && <p className="err" role="alert">{error}</p>}
-      <div className="inl ev" style={{ paddingTop: 14 }}><button className={`sm ${on ? '' : 'dk'}`} disabled={sending || (!drive && !address.trim())}>{on || (drive && !address.trim()) ? 'Turn off' : sending ? 'Trying it' : 'Turn on'}</button></div>
-    </form></>;
+/** Backing up without being asked, to a file you pick once. */
+function AutoBackup() {
+  const { say, backup: { auto, saving, backUp, choose, stop } } = useApp(), [error, setError] = useState('');
+  const pick = async () => { setError(''); try { if (await choose()) say('Backed up. It will keep itself up to date'); } catch (e) { setError((e as Error).message); } };
+  return <><div className="shop"><span className="n">Back up by itself<small>{!auto ? 'Choose a place once, like a Google Drive folder. It saves there whenever something changes.' : saving ? 'Saving now' : `${auto.problem ? '' : `To ${auto.name}. `}Last saved ${ago(auto.at)}.`}</small></span>
+    {auto?.problem && <button className="sm" disabled={saving} onClick={() => void backUp(true).then(problem => say(problem || 'Backed up'))}>Try again</button>}
+    {auto ? <button className="sm" onClick={() => { stop(); say('Automatic backup is off. The file is still there'); }}>Turn off</button> : <button className="sm dk" onClick={() => void pick()}>Choose</button>}</div>
+    {(error || auto?.problem) && <p className="err" role="alert">{error || auto!.problem}</p>}</>;
 }
 
 export function SettingsSheet() {
-  const { data, close, say, replaceAll, canRead, setCanRead, checking, checked, checkPrices, drive: { drive } } = useApp(), backup = useBackup(), file = useRef<HTMLInputElement>(null);
+  const { data, close, say, replaceAll, canRead, setCanRead, checking, checked, checkPrices, backup: { auto } } = useApp(), backup = useBackup(), file = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<ReturnType<typeof readBackup> | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [safe, setSafe] = useState<boolean | null>(null);
   const [relay, setRelay] = useState(() => importSettings() ?? { endpoint: '', key: '' }), [relayError, setRelayError] = useState('');
   const any = data.items.length + data.projects.length + data.kits.length > 0, last = lastBackupAt();
@@ -55,13 +48,12 @@ export function SettingsSheet() {
   }
   return <div className="sb"><h2>Settings</h2>
     <h3>Backup</h3>
-    <p className="mut">{any ? `${size(data)}${drive ? '' : ', only on this phone'}. ` : ''}{last ? `Last backed up ${ago(last)}.` : 'Never backed up.'}{drive ? ' Restore can open a backup straight from Google Drive.' : ' Keep a copy somewhere safe, or have it done for you below.'}</p>
+    <p className="mut">{any ? `${size(data)}${auto ? '' : ', only on this phone'}. ` : ''}{last ? `Last backed up ${ago(last)}.` : 'Never backed up.'}{!auto && ' Keep a copy somewhere safe, like Google Drive.'}</p>
     <div className="inl ev"><button className="sm" disabled={busy} onClick={() => file.current?.click()}>Restore</button><button className="sm dk" disabled={backup.busy || busy} onClick={() => void backup.save()}>Back up now</button><input ref={file} type="file" hidden onChange={choose}/></div>
     {pending && <div role="alert" style={{ padding: '6px 0 10px' }}><p>{any ? <>Replace <b>{size(data)}</b> on this phone with <b>{size(pending)}</b> from {day(pending.exportedAt)}? This can’t be undone.</> : <>Add <b>{size(pending)}</b> from {day(pending.exportedAt)}?</>}</p><div className="inl ev"><button className="sm" disabled={busy} onClick={() => setPending(null)}>Cancel</button><button className="sm dk" disabled={busy} onClick={() => void restore()}>{any ? 'Replace everything' : 'Restore'}</button></div></div>}
     {error && <p className="err" role="alert">{error}</p>}
+    {(auto || canPick()) && <AutoBackup/>}
     {safe === false && <p className="mut" style={{ paddingTop: 6 }}>Chrome could clear this list if the phone runs very low on space. Adding Keepsake to your home screen normally prevents that.</p>}
-
-    <DriveBackup/>
 
     <div className="sec"><h3>Read shop pages for me</h3></div>
     <p className="mut">Fills in the name, photo and price from a link, and checks prices again once a day when you open Keepsake. It needs your own free relay. <a href="https://github.com/samjbeach/keepsake#automatic-import" target="_blank" rel="noopener noreferrer">How to set one up</a></p>

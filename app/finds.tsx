@@ -31,17 +31,15 @@ function SaleNotes() {
 }
 
 export function Finds() {
-  const { data, world, open, checked, select, selected, drive: { drive } } = useApp(), backup = useBackup();
+  const { data, world, open, checked, select, selected, say, backup: { auto, stopped, saving, backUp } } = useApp(), backup = useBackup();
   const [tag, setTag] = useState(''), [sort, setSort] = useState(savedSort);
   const tags = allTags(world.open), shown = tags.includes(tag) ? tag : '';
   const list = sortThings(world.open.filter(t => hasTag(t, shown)), sort), shortlists = list.filter(isShortlist), finds = list.filter(t => !isShortlist(t));
   if (sort === 'new') finds.sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(a.state === 'gap') - Number(b.state === 'gap'));
   const total = data.items.length + data.projects.length, last = lastBackupAt(), stale = last ? total > 0 && Date.now() - Date.parse(last) > 30 * 864e5 : total >= 10;
-  // One bad day is let go. A backup that has quietly stopped is worth knowing about.
-  const stopped = drive?.since && Date.now() - Date.parse(drive.since) > 2 * 864e5;
   return <>
     <div className="top"><h1>{world.open.length ? 'Caught your eye' : 'What’s caught your eye?'}</h1><button className="ib" aria-label="Search" onClick={() => open({ k: 'search' })}><Icon name="find"/></button><button className="ib" aria-label="Settings and backup" onClick={() => open({ k: 'settings' })}><Icon name="set"/></button></div>
-    {stopped && <div className="nudge"><span>{drive.at ? `The last backup to Google Drive was ${ago(drive.at)}.` : 'Nothing has reached Google Drive.'} {drive.problem}</span><button className="sm" onClick={() => open({ k: 'settings' })}>Settings</button></div>}
+    {auto && stopped && <div className="nudge"><span>The last automatic backup was {ago(auto.at)}. {auto.problem}</span><button className="sm" disabled={saving} onClick={() => void backUp(true).then(problem => say(problem || 'Backed up'))}>Back up</button></div>}
     {stale && !stopped && <div className="nudge"><span>{last ? `Your last backup was ${ago(last)}.` : 'You haven’t backed up yet.'} Everything is only on this phone.</span><button className="sm" disabled={backup.busy} onClick={() => void backup.save()}>Back up</button></div>}
     {checked?.problem && <div className="nudge"><span>Prices weren’t checked. {checked.problem}</span><button className="sm" onClick={() => open({ k: 'settings' })}>Settings</button></div>}
     <SaleNotes/>

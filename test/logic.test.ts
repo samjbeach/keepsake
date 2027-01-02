@@ -1,12 +1,10 @@
 // Everything that can be checked without a browser: node --test test/logic.test.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
 import { lowest, spanAt, spans, ticks, usual } from '../lib/graph.ts';
 import { choose, convert, discard, have, intoProject, kitLine, outOfProject, pass, record, reopen, setInKit, unhave, unpass, setOptions } from '../lib/actions.ts';
 import { applyReadings, dueOffers, miss, readPrices } from '../lib/check.ts';
-import { driveUrl, markOf } from '../lib/backups.ts';
+import { markOf } from '../lib/backups.ts';
 import { age, ago, blankPrice, cleanTitle, findLink, isBlankPhoto, showName, toPoint } from '../lib/format.ts';
 import { extractProduct, nameFromLink, shopName } from '../lib/importer.ts';
 import { byHand, newItem, newKit, newProject, type Data, type Offer, type Point } from '../lib/model.ts';
@@ -291,34 +289,9 @@ test('links to reviews', () => {
   assert.deepEqual(says(link('https://www.outdoorgearlab.com/reviews/jetboil-minimo')), ['Jetboil minimo', 'outdoorgearlab.com']); assert.deepEqual(says(link('https://a.com/1')), ['a.com', 'a.com']);
 });
 
-test('backing up to Google Drive', () => {
-  const id = 'AKfycbx-long_enough1';
-  for (const given of [`https://script.google.com/macros/s/${id}/exec`, ` https://script.google.com/macros/u/1/s/${id}/exec?x=1 `]) assert.equal(driveUrl(given), `https://script.google.com/macros/s/${id}/exec`);
-  assert.equal(driveUrl(`https://script.google.com/a/macros/lab.org/s/${id}/exec`), `https://script.google.com/a/macros/lab.org/s/${id}/exec`);
-  for (const wrong of ['', 'drive', `https://script.google.com/macros/s/${id}/dev`, `https://script.google.com/home/projects/${id}/edit`, `https://evil.com/macros/s/${id}/exec`]) assert.throws(() => driveUrl(wrong), /ends in \/exec/);
+test('knowing when there’s something new to back up', () => {
   const a = newItem({ name: 'A' }), b = newItem({ name: 'B' }), mark = markOf(data({ items: [a, b] }));
   assert.equal(markOf(data({ items: [b, a] })), mark, 'order doesn’t matter'); assert.notEqual(markOf(data({ items: [a, { ...b, revision: 1 }] })), mark); assert.notEqual(markOf(data({ items: [a] })), mark);
-});
-
-test('the script in your Google account', () => {
-  // Just enough of Google's side to run it.
-  type F = { name: string; text: string; binned: boolean }; let day = 1, held = 0; const folders: { files: F[]; binned: boolean }[] = [], props = new Map<string, string>();
-  const file = (f: F) => ({ getName: () => f.name, setContent: (t: string) => { f.text = t; }, isTrashed: () => f.binned, setTrashed: (on: boolean) => { f.binned = on; } }), some = (fs: F[]) => { const left = [...fs]; return { hasNext: () => left.length > 0, next: () => file(left.shift()!) }; };
-  const folder = (i: number) => ({ getId: () => String(i), isTrashed: () => folders[i].binned, getFiles: () => some(folders[i].files), getFilesByName: (n: string) => some(folders[i].files.filter(f => f.name === n)), createFile: (name: string, text: string) => { folders[i].files.push({ name, text, binned: false }); } });
-  const google: Record<string, any> = {
-    LockService: { getScriptLock: () => ({ waitLock: () => { held++; }, releaseLock: () => { held = 0; } }) }, Session: { getScriptTimeZone: () => '' }, Utilities: { formatDate: () => new Date(Date.UTC(2027, 0, day)).toISOString().slice(0, 10) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props.get(k) ?? null, setProperty: (k: string, v: string) => props.set(k, v) }) }, DriveApp: { createFolder: () => { folders.push({ files: [], binned: false }); return folder(folders.length - 1); }, getFolderById: (i: string) => folder(Number(i)) },
-    ContentService: { MimeType: { JSON: '' }, createTextOutput: (t: string) => ({ setMimeType: () => t }) },
-  };
-  runInNewContext(readFileSync(new URL('../drive/backup-script.js', import.meta.url), 'utf8'), google);
-  const post = (body: string, from = 'ab12') => JSON.parse(google.doPost({ postData: { contents: body }, parameter: { from } })), backup = (n: number) => JSON.stringify({ format: 'keepsake', items: [n] }), kept = (i = 0) => folders[i].files.filter(f => !f.binned);
-  assert.deepEqual(post(backup(1)), { saved: true }); post(backup(2)); assert.deepEqual(kept().map(f => [f.name, f.text]), [['keepsake-2027-01-01-ab12.json', backup(2)]], 'one a day');
-  post(backup(3), 'cd34'); assert.equal(kept().length, 2, 'another phone has its own');
-  assert.match(post('{"items":[]}').error, /wasn’t a Keepsake backup/); assert.ok(post('<html>').error); assert.equal(kept().length, 2); assert.equal(held, 0, 'always let go');
-  folders[0].files.push({ name: 'Notes-ab12.json', text: '', binned: false }); for (day = 2; day <= 40; day++) post(backup(day));
-  const mine = kept().filter(f => f.name.startsWith('keepsake-') && f.name.includes('ab12')); assert.equal(mine.length, 30); assert.equal(mine[0].name, 'keepsake-2027-01-11-ab12.json'); assert.ok(kept().some(f => f.name.startsWith('Notes')) && kept().some(f => f.name.includes('cd34')), 'nothing else is touched');
-  kept().at(-1)!.binned = true; day = 40; post(backup(99)); assert.equal(kept().at(-1)!.text, backup(99), 'never written into the bin');
-  folders[0].binned = true; post(backup(5)); assert.deepEqual(kept(1).map(f => f.text), [backup(5)], 'a deleted folder is made again');
 });
 
 test('names and photos as shops send them', () => {

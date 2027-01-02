@@ -14,7 +14,7 @@ A private place to keep what catches your eye and what you already have, so you 
 **Where your data lives:** in this browser on this device (IndexedDB). There's no server and no account. That makes it free to host on GitHub Pages, but it also means:
 
 - nothing syncs between devices or people;
-- if Chrome's data for the site is cleared, your wishlist goes with it. [Back up to Google Drive](#back-up-to-google-drive) does it for you, or use **Settings → Back up now** now and then and keep the file somewhere safe. The app reminds you after 30 days.
+- if Chrome's data for the site is cleared, your wishlist goes with it. In **Settings**, **Back up by itself** lets you choose a place once, such as a Google Drive folder, and rewrites that file whenever something changes. Chrome may ask you to allow it again after the app has been closed. Or use **Back up now** now and then and keep the file somewhere safe; the app reminds you after 30 days.
 
 ## Put it online (GitHub Pages)
 
@@ -29,22 +29,6 @@ Open the site in Chrome, then use **⋮ → Add to Home screen → Install**. On
 
 - it opens full screen from its own icon, and works offline;
 - **Keepsake shows up in the Share menu.** Share a product page from Chrome or a shop's app to save it straight into your wishlist.
-
-## Back up to Google Drive
-
-Optional. With this, Keepsake saves a copy to your own Drive about ten seconds after you change something, or when you leave the app. It goes in a folder called **Keepsake backups**, one file a day for each phone, and the newest 30 are kept.
-
-Signing in to Google from a page like this only lasts an hour and then needs another tap, so it can't run by itself. Instead, a small script in your own Google account takes the file. It takes about five minutes and is easiest on a computer:
-
-1. Open [script.google.com](https://script.google.com), signed in to the account whose Drive you want, and choose **New project**.
-2. Replace everything in the editor with the contents of [`drive/backup-script.js`](drive/backup-script.js), and save.
-3. Choose **Deploy → New deployment**. Select the type **Web app**, set **Execute as** to **Me** and **Who has access** to **Anyone**, and deploy.
-4. Google asks you to authorise it, and warns that it hasn't verified the app. That's because you wrote it a minute ago: choose **Advanced**, then **Go to…**, then **Allow**.
-5. Copy the **Web app** address, which ends in `/exec`, and get it to your phone. In Keepsake, open **Settings**, paste it under **Back up to Google Drive**, and choose **Turn on**. It makes the first backup straight away.
-
-Treat the address like a password. "Anyone" means it needs no sign-in, so whoever has it could add files to that one folder, though they couldn't read anything. Google's permission covers your whole Drive because it has no smaller one for scripts like this; the script only touches its own folder, and only you can change it. If the address gets out, archive the deployment and make a new one.
-
-If backups stop working for two days, Finds says so.
 
 ## Move to another phone
 
@@ -103,7 +87,7 @@ npm run test:browser   # the built app in a phone-sized Chromium; needs Playwrig
 - `lib/sales.ts` decides which sales Finds mentions, and how sure to sound. The limits are at the top.
 - `lib/importer.ts` reads shop pages and `lib/check.ts` re-checks prices, both through `worker/import-relay.js`.
 - A shortlist is stored as a `project`, its name before the app called it that, so older backups still restore.
-- `lib/backups.ts` and `app/drive.ts` back up to Google Drive, through `drive/backup-script.js`.
+- `lib/backups.ts` and `app/autobackup.ts` keep the file you chose up to date. It needs Chrome's file picker, which Android has had since version 132.
 - `lib/links.ts` tidies saved links and finds their titles.
 - `service-worker.js` is the offline cache; the build adds the file list.
 

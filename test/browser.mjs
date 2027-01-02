@@ -322,22 +322,33 @@ const checks = {
     assert.equal(await sheet(page).getByRole('link', { name: 'YouTube' }).getAttribute('href'), 'https://www.youtube.com/results?search_query=Jetboil%20MiniMo%20review');
   },
 
-  async 'backs up to Google Drive by itself'({ page, start }) {
-    await page.clock.install(); const got = [], script = 'https://script.google.com/macros/s/AKfycbx-long_enough1/exec'; let answer = { saved: true };
-    await page.route('https://script.google.com/**', r => { const q = r.request(); got.push({ url: q.url(), type: q.headers()['content-type'], ...JSON.parse(q.postData()) }); return r.fulfill(answer ? { json: answer, headers: { 'access-control-allow-origin': '*' } } : { body: '<html>Sign in</html>', headers: { 'access-control-allow-origin': '*' } }); });
-    const wait = async ms => { await page.clock.runFor(ms); await page.waitForTimeout(150); }, pause = () => page.clock.runFor(600), settings = async () => { await button(page, 'Settings and backup').click(); await pause(); }, leave = async () => { await page.keyboard.press('Escape'); await pause(); }, say = text => page.locator('#toast.on', { hasText: text }).waitFor();
-    await start(withKits()); await wait(20000); assert.equal(got.length, 0, 'nothing is sent unless you ask');
-    await settings(); await sheet(page).getByLabel('Script address').fill('https://script.google.com/home/projects/x/edit'); await button(sheet(page), 'Turn on').click(); assert.match(await sheet(page).getByRole('alert').innerText(), /ends in \/exec/);
-    answer = null; await sheet(page).getByLabel('Script address').fill(script); await button(sheet(page), 'Turn on').click(); await until(async () => /not your script/.test(await sheet(page).innerText()), 'it says what’s wrong'); assert.equal(await page.evaluate(() => localStorage.getItem('keepsake.drive')), null, 'a wrong address isn’t kept');
-    answer = { saved: true }; await button(sheet(page), 'Turn on').click(); await say('Backed up to Google Drive'); assert.equal(got.at(-1).items.length, 6); assert.match(got.at(-1).url, /exec\?from=[a-z0-9]{4}$/); assert.match(got.at(-1).type, /^text\/plain/); assert.match(await sheet(page).innerText(), /Backed up today/); await leave();
-    const sent = got.length; await wait(60000); assert.equal(got.length, sent, 'nothing changed');
-    const change = async text => { await row(page, 'Jetboil').locator('.op').click(); await pause(); await sheet(page).getByLabel('Notes').fill(text); await leave(); await page.waitForTimeout(200); };
-    await change('For Tassie'); assert.equal(got.length, sent, 'it waits for you to finish'); await wait(11000); assert.equal(got.length, sent + 1); assert.equal(got.at(-1).items.find(i => i.name.startsWith('Jetboil')).notes, 'For Tassie');
-    // A failure is tried again by itself, and only mentioned on Finds once it has gone on for days.
-    answer = { error: 'Drive is full' }; await change('Or not'); await wait(11000); assert.equal(got.length, sent + 2); await wait(30000); assert.equal(got.length, sent + 2, 'not over and over'); assert.equal(await page.locator('.nudge').count(), 0);
-    await page.evaluate(days => { const d = JSON.parse(localStorage.getItem('keepsake.drive')); localStorage.setItem('keepsake.drive', JSON.stringify({ ...d, since: days })); }, ago(3)); await page.reload(); await page.locator('.nudge').waitFor(); assert.match(await page.locator('.nudge').innerText(), /last backup to Google Drive was today\. The script in your Google account said: Drive is full/);
-    answer = { saved: true }; await wait(5 * 60000 + 1000); await until(async () => await page.locator('.nudge').count() === 0, 'it got through'); assert.equal(got.at(-1).items.find(i => i.name.startsWith('Jetboil')).notes, 'Or not');
-    await settings(); await button(sheet(page), 'Turn off').click(); await say('backups are off'); await leave(); const last = got.length; await change('Quiet'); await wait(20000); assert.equal(got.length, last);
+  async 'backs up by itself to a file you choose'({ page, start }) {
+    // A real file handle, in the browser's private storage, with Chrome's questions answered here.
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async o => { if (localStorage.pick === 'cancel') throw new DOMException('', 'AbortError'); return (await navigator.storage.getDirectory()).getFileHandle(o.suggestedName, { create: true }); };
+      const can = () => sessionStorage.allowed ?? 'granted', p = FileSystemFileHandle.prototype, write = p.createWritable; window.asked = 0;
+      p.queryPermission = async () => can(); p.requestPermission = async () => { window.asked++; if (can() === 'prompt' && navigator.userActivation.isActive) sessionStorage.allowed = localStorage.answer ?? 'granted'; return can(); };
+      p.createWritable = function (...a) { if (localStorage.broken) throw new DOMException('', localStorage.broken); return write.apply(this, a); };
+    });
+    await page.clock.install(); const wait = async ms => { await page.clock.runFor(ms); await page.waitForTimeout(150); }, pause = () => page.clock.runFor(600), set = (k, v, where = 'localStorage') => page.evaluate(([k, v, w]) => { if (v) window[w][k] = v; else window[w].removeItem(k); }, [k, v, where]);
+    const file = () => page.evaluate(async () => { try { return JSON.parse(await (await (await (await navigator.storage.getDirectory()).getFileHandle('keepsake-backup.json')).getFile()).text()); } catch { return null; } }), notes = async () => (await file()).items.find(i => i.name.startsWith('Jetboil')).notes, asked = () => page.evaluate(() => window.asked);
+    const settings = async () => { await button(page, 'Settings and backup').click(); await pause(); }, leave = async () => { await page.keyboard.press('Escape'); await pause(); }, say = text => page.locator('#toast.on', { hasText: text }).waitFor(), change = async text => { await row(page, 'Jetboil').locator('.op').click(); await pause(); await sheet(page).getByLabel('Notes').fill(text); await sheet(page).locator('h2').click(); await page.waitForTimeout(200); await leave(); };
+    await start(withKits()); await wait(20000); assert.equal(await file(), null, 'nothing until you ask');
+    await settings(); await set('pick', 'cancel'); await button(sheet(page), 'Choose').click(); await page.waitForTimeout(150); assert.equal(await sheet(page).getByRole('alert').count(), 0, 'backing out is fine'); await set('pick', '');
+    await set('broken', 'InvalidStateError'); await button(sheet(page), 'Choose').click(); assert.match(await sheet(page).getByRole('alert').innerText(), /couldn’t be saved/); assert.equal(await page.evaluate(() => localStorage.getItem('keepsake.autoBackup')), null, 'only kept if it works'); await set('broken', '');
+    await button(sheet(page), 'Choose').click(); await say('Backed up'); assert.equal((await file()).items.length, 6); assert.match(await sheet(page).innerText(), /To keepsake-backup\.json\. Last saved today/); await leave();
+    await change('For Tassie'); assert.equal(await notes(), '', 'it waits for you to finish'); await wait(6000); assert.equal(await notes(), 'For Tassie'); assert.equal(await asked(), 0);
+    // The app was closed, so Chrome wants asking again. It's asked on the first change, never before.
+    await set('allowed', 'prompt', 'sessionStorage'); await page.reload(); await row(page, 'Jetboil').waitFor(); await wait(20000); assert.equal(await asked(), 0);
+    await change('Or not'); assert.equal(await asked(), 1); await wait(6000); assert.equal(await notes(), 'Or not');
+    // Saying no is respected, and Finds only brings it up after a week.
+    await set('allowed', 'prompt', 'sessionStorage'); await set('answer', 'denied'); await change('Maybe'); await set('allowed', 'prompt', 'sessionStorage'); await change('Perhaps'); assert.equal(await asked(), 2); await wait(6000); assert.equal(await notes(), 'Or not');
+    const since = days => page.evaluate(at => { const a = JSON.parse(localStorage.getItem('keepsake.autoBackup')); localStorage.setItem('keepsake.autoBackup', JSON.stringify({ ...a, since: at })); }, ago(days));
+    await since(3); await page.reload(); await row(page, 'Jetboil').waitFor(); assert.equal(await page.locator('.nudge').count(), 0); await since(8); await page.reload(); await page.locator('.nudge').waitFor(); assert.match(await page.locator('.nudge').innerText(), /last automatic backup was today\. Chrome needs your OK/);
+    await set('answer', ''); await button(page, 'Back up').click(); await say('Backed up'); assert.equal(await notes(), 'Perhaps'); assert.equal(await page.locator('.nudge').count(), 0);
+    // A file that's gone says so, and isn't tried over and over.
+    await set('broken', 'NotFoundError'); await change('Gone'); await wait(6000); await settings(); assert.match(await sheet(page).innerText(), /isn’t there any more/); await set('broken', ''); await button(sheet(page), 'Try again').click(); await say('Backed up'); assert.equal(await notes(), 'Gone');
+    await button(sheet(page), 'Turn off').click(); await say('Automatic backup is off'); await leave(); await change('Quiet'); await wait(20000); assert.equal(await notes(), 'Gone', 'the file is left as it was');
   },
 
   async 'selecting several'({ page, start }) {
